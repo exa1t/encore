@@ -1176,7 +1176,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         if gap > 0.0 {
             ui.add_space(gap);
         }
-        let show_logo = logo_in_bar(tb, is_rail(app), ui.available_width());
+        let show_logo = logo_in_bar(tb, is_rail(app), ui.available_width()) && !super::phone(ui.ctx());
         let brand = |app: &mut App, ui: &mut Ui| {
             ui.add_space(6.0);
             let accent = app.accent_color();
@@ -1192,25 +1192,32 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         }
         #[cfg(target_os = "macos")]
         ui.add_space((36.0 + ui.spacing().item_spacing.x) * sidebar_collapse(app, ui.ctx()));
-        let back = icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false);
-        if back.clicked() {
-            app.nav_back(ui.ctx());
-        }
-        if icon_button(ui, icon::CHEVRON_RIGHT, 20.0, crate::tr!("nav-forward"), false).clicked() {
-            app.nav_forward();
-        }
-        if refresh_button(ui).clicked() {
-            app.refresh();
-        }
-        if show_logo && cfg!(target_os = "macos") {
-            brand(app, ui);
-        }
-        ui.add_space(12.0);
+        // On a phone, Back is the system's gesture and a page reloads from its tab: the row
+        // is the search box and the account button.
+        let back_rect = if super::phone(ui.ctx()) {
+            Rect::from_min_size(ui.cursor().min, Vec2::ZERO)
+        } else {
+            let back = icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false);
+            if back.clicked() {
+                app.nav_back(ui.ctx());
+            }
+            if icon_button(ui, icon::CHEVRON_RIGHT, 20.0, crate::tr!("nav-forward"), false).clicked() {
+                app.nav_forward();
+            }
+            if refresh_button(ui).clicked() {
+                app.refresh();
+            }
+            if show_logo && cfg!(target_os = "macos") {
+                brand(app, ui);
+            }
+            ui.add_space(12.0);
+            back.rect
+        };
 
         // Room for the account button, and the window buttons when they're over this row;
         // in a narrow window the box gives way rather than run under them.
         let reserve = if in_notch { 0.0 } else { 50.0 } + super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 20.0);
-        let narrowest = if super::titlebar::custom() { 120.0 } else { 240.0 };
+        let narrowest = if super::titlebar::custom() || super::phone(ui.ctx()) { 120.0 } else { 240.0 };
         let sl = &app.look().app.search_look;
         let (lead, width) = search_box_layout(
             ui.max_rect().x_range(),
@@ -1391,7 +1398,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
                 widgets::loader(ui);
             }
         });
-        back.rect
+        back_rect
     }).inner
 }
 
@@ -1870,6 +1877,11 @@ const SEEK_LIP: f32 = 6.0;
 
 pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     let full = ui.max_rect();
+    // A phone: the desktop bar needs about 760 points; this one fits in a portrait screen.
+    if cfg!(target_os = "android") && full.width() < 600.0 {
+        compact_player_bar(app, ui, full);
+        return;
+    }
     // A click on the bar's empty space opens Now playing, or closes it, as on the website.
     // Registered first, so everything on the bar keeps its own clicks.
     if ui.interact(full, ui.scope_id().with("bar-np"), Sense::click()).clicked() {
@@ -2629,6 +2641,68 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
 }
 
 /// Where Mute keeps the volume to go back to (the player bar's and the mini player's).
+/// The phone's player bar, as phone music apps have it: the song, play/pause and next,
+/// over a thin progress line. A tap anywhere else (or a swipe up) opens Now playing,
+/// which has every other control.
+fn compact_player_bar(app: &mut App, ui: &mut Ui, full: Rect) {
+    if ui.interact(full, ui.scope_id().with("bar-np"), Sense::click()).clicked() {
+        app.actions.push(Action::OpenNowPlaying(!app.np_open));
+    }
+    super::bar_swipe::swipe(app, ui.ctx(), full, "bar", None);
+    let look = app.look();
+    let status = app.audio.status.clone();
+    let track = app.current().cloned();
+    let playing = app.playing();
+    let total = status.duration().map(|d| d.as_secs_f32()).or(track.as_ref().and_then(|t| t.duration).map(|d| d as f32)).unwrap_or(0.0);
+    let pos = status.position_smooth().as_secs_f32().min(total.max(0.0));
+
+    // Progress along the top edge.
+    let accent = crate::preset::paint(&look.chrome.progress_color, app.accent_color());
+    let line = Rect::from_min_size(full.left_top(), vec2(full.width(), 2.0));
+    ui.painter().rect_filled(line, 0.0, theme::glass(0.12));
+    if total > 0.0 {
+        ui.painter().rect_filled(Rect::from_min_size(line.min, vec2(line.width() * pos / total, line.height())), 0.0, accent);
+    }
+
+    let cy = full.center().y + 1.0;
+    let side = (full.height() - 20.0).clamp(36.0, 56.0);
+    let art = Rect::from_min_size(pos2(full.left() + 12.0, cy - side / 2.0), Vec2::splat(side));
+    // The two buttons on the right, each a comfortable finger's width.
+    let button = 48.0;
+    let next_c = pos2(full.right() - 12.0 - button / 2.0, cy);
+    let play_c = next_c - vec2(button, 0.0);
+    let text_x = art.right() + 12.0;
+    let text_w = (play_c.x - button / 2.0 - 8.0 - text_x).max(20.0);
+    match &track {
+        Some(t) => {
+            paint_cover(ui, art, &t.thumbs, theme::thumb_radius() + 1.0, 1.0);
+            widgets::title_at_elided(ui, pos2(text_x, cy - 19.0), &t.title, t.explicit, theme::weighted(look.chrome.bar_title_weight, 15.0), theme::text(), text_w);
+            text_at(ui, pos2(text_x, cy + 2.0), &t.artist_line(), theme::regular(13.0), theme::text_dim(), text_w);
+        }
+        None => {
+            text_at(ui, pos2(text_x, cy - 9.0), crate::tr!("player-nothing-playing"), theme::regular(14.0), theme::text_dim(), text_w);
+        }
+    }
+
+    let round = |ui: &mut Ui, c: Pos2, glyph: char, name: &str, id: &str, enabled: bool| {
+        let r = Rect::from_center_size(c, Vec2::splat(button));
+        let resp = named(ui.interact(r, ui.scope_id().with(id), Sense::click()), name);
+        let alpha = if enabled { 1.0 } else { 0.35 };
+        if resp.is_pointer_button_down_on() {
+            ui.painter().circle_filled(c, button / 2.0, theme::glass(0.12));
+        }
+        icon_at(ui, c, glyph, 26.0, theme::with_alpha(theme::text(), alpha));
+        enabled && resp.clicked()
+    };
+    let has = track.is_some();
+    if round(ui, play_c, if playing { icon::PAUSE } else { icon::PLAY }, if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") }, "bar-play", has) {
+        app.toggle();
+    }
+    if round(ui, next_c, icon::SKIP_FORWARD, crate::tr!("ui-next"), "bar-next", has) {
+        app.next();
+    }
+}
+
 pub fn unmute_id() -> egui::Id {
     egui::Id::unique("unmute")
 }
@@ -2961,6 +3035,52 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(hold - age));
     } else if age < hold + theme::secs(0.4) as f32 {
         ctx.request_repaint();
+    }
+}
+
+/// The phone's tab bar's height.
+pub const TABS_H: f32 = 58.0;
+
+/// A phone's tabs, along the bottom of the screen: what the sidebar has on a computer.
+pub fn tab_bar(app: &mut App, ui: &mut Ui) {
+    let full = ui.max_rect();
+    let p = app.page.clone();
+    let settings_open = app.settings_open;
+    let tabs: [(char, &str, Page, bool); 5] = [
+        (icon::HOUSE, crate::tr!("settings-home"), Page::Home, p == Page::Home),
+        (icon::COMPASS, crate::tr!("nav-explore"), Page::Explore, matches!(p, Page::Explore | Page::Mood(_))),
+        (icon::LIBRARY, crate::tr!("nav-library"), Page::Library(LibTab::Playlists), matches!(p, Page::Library(_))),
+        (icon::USERS, crate::tr!("nav-listen-together"), Page::Jam, p == Page::Jam),
+        (icon::SETTINGS, crate::tr!("settings-title"), Page::Settings, settings_open),
+    ];
+    let w = full.width() / tabs.len() as f32;
+    let accent = app.accent_color();
+    for (i, (glyph, label, page, on)) in tabs.into_iter().enumerate() {
+        // Settings open over the page: the page's tab isn't the one you're on.
+        let on = on && (page == Page::Settings || !settings_open);
+        let r = Rect::from_min_size(pos2(full.left() + w * i as f32, full.top()), vec2(w, full.height()));
+        let resp = named(ui.interact(r, ui.scope_id().with(("tab", i)), Sense::click()), label);
+        let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), on, 0.2);
+        if resp.is_pointer_button_down_on() {
+            ui.painter().rect_filled(r.shrink(4.0), 12.0, theme::glass(0.06));
+        }
+        // The one you're on: a pill behind its icon, as phones draw it.
+        let pill = Rect::from_center_size(pos2(r.center().x, r.top() + 19.0), vec2(52.0, 28.0));
+        if s > 0.0 {
+            ui.painter().rect_filled(pill, 14.0, theme::with_alpha(accent, 0.22 * s));
+        }
+        let fg = theme::lerp_color(theme::text_dim(), theme::text(), s);
+        icon_at(ui, pill.center(), glyph, 20.0, fg);
+        let font = if on { theme::semibold(11.0) } else { theme::regular(11.0) };
+        let g = widgets::galley_based(ui, label, font, Color32::PLACEHOLDER, w - 6.0, widgets::ui_base());
+        ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.top() + 37.0), g, fg);
+        if resp.clicked() {
+            if page == Page::Settings && settings_open {
+                app.settings_open = false;
+            } else {
+                app.actions.push(Action::Go(page));
+            }
+        }
     }
 }
 

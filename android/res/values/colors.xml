@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's own background: what shows before its first frame, not a grey flash. -->
+    <color name="app_bg">#121212</color>
+    <color name="icon_bg">#D7262E</color>
+</resources>

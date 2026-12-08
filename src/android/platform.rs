@@ -1,0 +1,227 @@
+//! Android glue: the entry point the Activity calls, and the calls into its Java side.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use crossbeam_channel::Sender;
+use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
+use jni::sys::{jint, jlong};
+use jni::{JNIEnv, JavaVM};
+
+pub use android_activity::AndroidApp;
+
+static APP: OnceLock<AndroidApp> = OnceLock::new();
+
+/// The Activity, once `android_main` has run.
+pub fn app() -> Option<AndroidApp> {
+    APP.get().cloned()
+}
+
+/// Called by NativeActivity (through android-activity) on its own thread.
+#[unsafe(no_mangle)]
+fn android_main(app: AndroidApp) {
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("ytm-rs"));
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("thread '{}' {info}", std::thread::current().name().unwrap_or("<unnamed>"));
+        default(info);
+    }));
+    // Settings, caches and downloads' bookkeeping: the app's private storage.
+    if let Some(dir) = app.internal_data_path() {
+        // SAFETY: before any thread of ours starts.
+        unsafe { std::env::set_var("YTM_DATA_DIR", dir.join("data")) };
+    }
+    souvlaki::android_set_activity(app.vm_as_ptr(), app.activity_as_ptr());
+    let _ = APP.set(app);
+    if let Err(e) = crate::main() {
+        log::error!("app ended: {e}");
+    }
+}
+
+/// Runs `f` with the JNI environment of this thread and the Activity object.
+fn with_activity<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> anyhow::Result<R> {
+    // Not ndk_context's object: that's the Application, which hasn't MainActivity's methods.
+    let app = app().ok_or_else(|| anyhow::anyhow!("no Activity yet"))?;
+    // SAFETY: android-activity gives the process' VM and a global reference to the
+    // Activity, valid for the life of the process.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
+    let mut env = vm.attach_current_thread()?;
+    let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+    let out = f(&mut env, &activity);
+    // A Java exception would otherwise be left pending on this thread.
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    // `activity` is borrowed from android-activity, not ours to delete.
+    std::mem::forget(activity);
+    Ok(out?)
+}
+
+static NEXT_TOKEN: AtomicI64 = AtomicI64::new(1);
+type SignInDone = Box<dyn FnOnce(crate::login::Outcome) + Send>;
+static SIGN_INS: Mutex<Vec<(i64, SignInDone)>> = Mutex::new(Vec::new());
+static PICKS: Mutex<Vec<(i64, Sender<Option<Vec<PathBuf>>>)>> = Mutex::new(Vec::new());
+
+/// Opens the Google or Spotify sign-in page in a WebView over the app.
+pub fn sign_in(site: crate::login::Site, done: SignInDone) {
+    let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
+    SIGN_INS.lock().unwrap().push((token, done));
+    let called = with_activity(|env, activity| {
+        let title = env.new_string(site.title())?;
+        let start = env.new_string(site.start())?;
+        let home = env.new_string(site.home())?;
+        let cookie = env.new_string(site.session_cookie())?;
+        env.call_method(
+            activity,
+            "signIn",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZJ)V",
+            &[(&title).into(), (&start).into(), (&home).into(), (&cookie).into(), JValue::Bool(matches!(site, crate::login::Site::Spotify).into()), JValue::Long(token)],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = called {
+        finish_sign_in(token, crate::login::Outcome::Failed(format!("could not open the sign-in page: {e:#}")));
+    }
+}
+
+fn finish_sign_in(token: i64, outcome: crate::login::Outcome) {
+    let done = {
+        let mut pending = SIGN_INS.lock().unwrap();
+        pending.iter().position(|(t, _)| *t == token).map(|at| pending.remove(at).1)
+    };
+    if let Some(done) = done {
+        done(outcome);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_ytmrs_app_MainActivity_nativeSignInDone(mut env: JNIEnv, _class: JClass, token: jlong, result: jint, value: JString) {
+    let value: String = if value.is_null() { String::new() } else { env.get_string(&value).map(Into::into).unwrap_or_default() };
+    finish_sign_in(
+        token,
+        match result {
+            0 => crate::login::Outcome::Cookie(value),
+            1 => crate::login::Outcome::Cancelled,
+            _ => crate::login::Outcome::Failed(value),
+        },
+    );
+}
+
+/// Forgets the WebView's cookies, so the next sign-in starts fresh.
+pub fn clear_cookies() {
+    if let Err(e) = with_activity(|env, activity| env.call_method(activity, "clearCookies", "()V", &[]).map(drop)) {
+        log::warn!("couldn't clear the sign-in cookies: {e:#}");
+    }
+}
+
+/// The system's document picker, blocking until it closes: the picked files, copied into
+/// the cache. `exts` narrows it to those kinds of file.
+pub fn pick_files(exts: &[String], multiple: bool) -> Option<Vec<PathBuf>> {
+    let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    PICKS.lock().unwrap().push((token, tx));
+    let mut mimes: Vec<&str> = exts.iter().filter_map(|e| mime(e)).collect();
+    mimes.dedup();
+    if mimes.is_empty() {
+        mimes.push("*/*");
+    }
+    let called = with_activity(|env, activity| {
+        let array = env.new_object_array(mimes.len() as i32, "java/lang/String", JObject::null())?;
+        for (i, m) in mimes.iter().enumerate() {
+            let s = env.new_string(m)?;
+            env.set_object_array_element(&array, i as i32, s)?;
+        }
+        env.call_method(activity, "pickFiles", "([Ljava/lang/String;ZJ)V", &[(&array).into(), JValue::Bool(multiple.into()), JValue::Long(token)])?;
+        Ok(())
+    });
+    if let Err(e) = called {
+        log::warn!("couldn't open the file picker: {e:#}");
+        PICKS.lock().unwrap().retain(|(t, _)| *t != token);
+        return None;
+    }
+    rx.recv().ok().flatten().filter(|f| !f.is_empty())
+}
+
+fn mime(ext: &str) -> Option<&'static str> {
+    Some(match ext.to_ascii_lowercase().as_str() {
+        "mp3" | "m4a" | "flac" | "ogg" | "wma" | "opus" | "wav" => "audio/*",
+        "jpg" | "jpeg" | "png" | "webp" => "image/*",
+        _ => return None,
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_ytmrs_app_MainActivity_nativeFilesPicked(mut env: JNIEnv, _class: JClass, token: jlong, paths: JObjectArray) {
+    let files = (!paths.is_null()).then(|| {
+        let n = env.get_array_length(&paths).unwrap_or(0);
+        (0..n)
+            .filter_map(|i| {
+                let s = JString::from(env.get_object_array_element(&paths, i).ok()?);
+                env.get_string(&s).ok().map(|s| PathBuf::from(String::from(s)))
+            })
+            .collect::<Vec<_>>()
+    });
+    let tx = {
+        let mut pending = PICKS.lock().unwrap();
+        pending.iter().position(|(t, _)| *t == token).map(|at| pending.remove(at).1)
+    };
+    if let Some(tx) = tx {
+        let _ = tx.send(files);
+    }
+}
+
+/// A button of the playback notification, the lock screen or a headset (MediaService).
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_ytmrs_app_MediaService_nativeMediaEvent(_env: JNIEnv, _class: JClass, code: jint, arg: jlong) {
+    souvlaki::android_event(code, arg);
+}
+
+/// What the status bar, the gesture bar, a camera's cutout and the keyboard cover of the
+/// window, in pixels (left, top, right, bottom), as MainActivity last heard. The window runs
+/// under all of them on every phone (see `edgeToEdge` there).
+static INSETS: [AtomicI32; 4] = [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)];
+static HAVE_INSETS: AtomicBool = AtomicBool::new(false);
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_ytmrs_app_MainActivity_nativeInsets(_env: JNIEnv, _class: JClass, l: jint, t: jint, r: jint, b: jint) {
+    for (slot, v) in INSETS.iter().zip([l, t, r, b]) {
+        slot.store(v.max(0), Ordering::Relaxed);
+    }
+    HAVE_INSETS.store(true, Ordering::Relaxed);
+}
+
+/// The safe area, in points.
+pub fn safe_area(pixels_per_point: f32) -> Option<egui::SafeAreaInsets> {
+    if !HAVE_INSETS.load(Ordering::Relaxed) {
+        return None;
+    }
+    let p = pixels_per_point.max(0.1);
+    let [l, t, r, b] = INSETS.each_ref().map(|a| a.load(Ordering::Relaxed) as f32 / p);
+    Some(egui::SafeAreaInsets(egui::epaint::MarginF32 { left: l, right: r, top: t, bottom: b }))
+}
+
+/// Links shared to the app, or opened with it, not yet taken.
+static SHARED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_ytmrs_app_MainActivity_nativeShared(mut env: JNIEnv, _class: JClass, text: JString) {
+    if text.is_null() {
+        return;
+    }
+    if let Ok(t) = env.get_string(&text) {
+        SHARED.lock().unwrap().push(t.into());
+    }
+}
+
+pub fn take_shared() -> Vec<String> {
+    std::mem::take(&mut *SHARED.lock().unwrap())
+}
+
+/// Back with nowhere left to go back to: to the home screen, the music playing on.
+pub fn move_to_back() {
+    if let Err(e) = with_activity(|env, activity| env.call_method(activity, "moveToBack", "()V", &[]).map(drop)) {
+        log::warn!("couldn't go to the home screen: {e:#}");
+    }
+}

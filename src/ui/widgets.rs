@@ -2054,6 +2054,8 @@ pub fn check(ui: &mut Ui, on: &mut bool, text: &str) -> Response {
 /// Returns (scroll left, scroll right) clicks.
 pub fn shelf_header(ui: &mut Ui, title: &str, strap: Option<&str>, strap_thumb: Option<&str>, arrows: Option<(bool, bool)>) -> (bool, bool) {
     let mut res = (false, false);
+    // On a phone a shelf is swiped along: no arrows to crowd its title.
+    let arrows = arrows.filter(|_| !super::phone(ui.ctx()));
     let look = &crate::preset::active().app;
     ui.add_space(26.0);
     ui.horizontal(|ui| {

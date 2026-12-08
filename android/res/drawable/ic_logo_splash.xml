@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Encore logo on the dark start screen: the red icon, circled (Android masks it to a circle). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#D7262E" android:pathData="M54,18 a36,36 0 1,0 0.01,0 z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M54,30 a24,24 0 1,1 -21.2,12.8" />
+    <path android:fillColor="#FFFFFF" android:pathData="M35.6,37.5 L38.5,48.5 L25.3,41.5 z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M47.6,42.8 v22.4 l17.6,-11.2 z" />
+</vector>
