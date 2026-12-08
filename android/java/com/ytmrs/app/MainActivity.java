@@ -54,6 +54,7 @@ public class MainActivity extends NativeActivity {
     private static final int SIGNED_IN = 0, CANCELLED = 1, FAILED = 2;
 
     private long pickToken;
+    private KeyboardView keyboardView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,6 +67,9 @@ public class MainActivity extends NativeActivity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
         edgeToEdge();
+        // Invisible: what the on-screen keyboard types into (see KeyboardView).
+        keyboardView = new KeyboardView(this);
+        addContentView(keyboardView, new ViewGroup.LayoutParams(1, 1));
         shared(getIntent());
     }
 
@@ -147,6 +151,15 @@ public class MainActivity extends NativeActivity {
         MediaService.shutdown();
         android.os.Process.killProcess(android.os.Process.myPid());
         super.onDestroy();
+    }
+
+    /** The on-screen keyboard, for a text field with focus (from the Rust side, each change). */
+    public void keyboard(final boolean show) {
+        runOnUiThread(() -> {
+            if (keyboardView == null) return;
+            if (show) keyboardView.show();
+            else keyboardView.hide();
+        });
     }
 
     /** Back from the first page: to the home screen, as other apps go, the music playing on. */
