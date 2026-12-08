@@ -443,7 +443,25 @@ pub async fn paired_song(api: &Api, video_id: &str) -> anyhow::Result<Option<Tra
 }
 
 fn parse_paired_song(v: &Value, video_id: &str) -> Option<Track> {
-    counterparts(v, video_id).map(half).find(|r| video_type(&[&r["navigationEndpoint"]]) == Some("MUSIC_VIDEO_TYPE_ATV")).and_then(panel_item)
+    parse_paired_song_at(v, video_id).map(|(song, _)| song)
+}
+
+/// The song version of a music video, as [`paired_song`], and where the song's start comes
+/// in the video (ms): later for an intro, as [`MusicVideo::offset_ms`].
+pub async fn paired_song_at(api: &Api, video_id: &str) -> anyhow::Result<Option<(Track, i64)>> {
+    let body = json!({"videoId": video_id, "isAudioOnly": true, "enablePersistentPlaylistPanel": true});
+    let v = api.call_signed_in("next", body).await?;
+    Ok(parse_paired_song_at(&v, video_id))
+}
+
+fn parse_paired_song_at(v: &Value, video_id: &str) -> Option<(Track, i64)> {
+    let c = counterparts(v, video_id).find(|c| video_type(&[&half(c)["navigationEndpoint"]]) == Some("MUSIC_VIDEO_TYPE_ATV"))?;
+    let song = panel_item(half(c))?;
+    // This far into the video is that far into the song.
+    let seg = &c["segmentMap"]["segment"][0];
+    let ms = |key: &str| seg[key].as_str().and_then(|n| n.parse::<i64>().ok());
+    let offset_ms = ms("primaryVideoStartTimeMilliseconds").zip(ms("counterpartVideoStartTimeMilliseconds")).map_or(0, |(video, song)| video - song);
+    Some((song, offset_ms))
 }
 
 /// A song's music video, and where the song's start comes in it.
@@ -4443,6 +4461,10 @@ mod tests {
         assert_eq!(parse_paired_song(&v, "raBobo3GZYA"), None);
         // Not in the queue (or a free account's queue, which has no pairs).
         assert_eq!(parse_paired_song(&v, "BeyEGebJ1l4"), None);
+        // Where the song starts in the video, for its lyrics: this pair has the video at 0
+        // where the song is 0.927 s in, so the song's start is before the video's.
+        let (song, at) = parse_paired_song_at(&v, "dQw4w9WgXcQ").unwrap();
+        assert_eq!((song.id.as_str(), at), ("lYBUbBu4W08", -927));
         // A song's music video, lined up with it: the song's start is 0.927 s into the video.
         let found = parse_paired_video(&v, "raBobo3GZYA").unwrap();
         assert_eq!((found.video.id.as_str(), found.video.music_video, found.offset_ms), ("BeyEGebJ1l4", true, 927));
