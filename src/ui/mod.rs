@@ -1303,7 +1303,8 @@ impl App {
             exiting: false,
             window_hidden: false,
             good_window: get("window"),
-            sidebar_collapsed: get("sidebar_collapsed").is_some_and(|v| v == "1"),
+            // A phone starts with the icon rail: the full sidebar takes half its width.
+            sidebar_collapsed: get("sidebar_collapsed").map_or(cfg!(target_os = "android"), |v| v == "1"),
             update_checked: None,
             update_announced: false,
             update_seen: get("update_seen"),
@@ -2323,6 +2324,29 @@ impl eframe::App for App {
                 }
                 f
             };
+            // On a phone the tabs go under the player bar, along the screen's bottom.
+            if phone(&ctx) {
+                // Panels go by the whole window: the status bar's and the gesture bar's strips
+                // are kept clear by two of their own, in the bars' colour.
+                let (full, safe) = (ctx.viewport_rect(), ctx.content_rect());
+                let fill = shell::bar_fill(shell::flat_bar_color(self), look, 1.0);
+                if safe.top() > full.top() {
+                    egui::Panel::top("safe-top").resizable(false).exact_size(safe.top() - full.top())
+                        .frame(egui::Frame::new()).show_separator_line(false).show(ui, |_| {});
+                }
+                if safe.bottom() < full.bottom() {
+                    egui::Panel::bottom("safe-bottom").resizable(false).exact_size(full.bottom() - safe.bottom())
+                        .frame(egui::Frame::new().fill(fill)).show_separator_line(false).show(ui, |_| {});
+                }
+            }
+            // Not under now playing, which is the whole screen down to the player bar.
+            if phone(&ctx) && !self.np_open {
+                egui::Panel::bottom("tabs").resizable(false)
+                    .exact_size(shell::TABS_H)
+                    .frame(egui::Frame::new().fill(shell::bar_fill(shell::flat_bar_color(self), look, 1.0)))
+                    .show_separator_line(false)
+                    .show(ui, |ui| shell::tab_bar(self, ui));
+            }
             egui::Panel::bottom("player").resizable(false)
                 .exact_size(self.bar_height())
                 // Over now playing its fill goes on the bar's own layer, with the rest of it.
@@ -2356,6 +2380,7 @@ impl eframe::App for App {
         }
         if !self.fullscreen && !covered {
             use crate::preset::SidebarStyle;
+            let phone = phone(&ctx);
             let side_alpha = app_style.sidebar_alpha.clamp(0.0, 1.0);
             // Clear over the top of a page, filling in as it scrolls.
             let side_alpha = if app_style.nav_item.scroll_fill { side_alpha * (self.page_scrolled / 40.0).clamp(0.0, 1.0) } else { side_alpha };
@@ -2378,12 +2403,16 @@ impl eframe::App for App {
             // As wide as it's drawn: the rail's width once collapsed.
             let full_side = shell::sidebar_w(self, &ctx);
             let collapse = shell::sidebar_collapse(self, &ctx);
-            let side_w = full_side - (full_side - shell::rail_w(self)) * collapse;
+            // A phone has its tabs instead.
+            let side_w = if phone { 0.0 } else { full_side - (full_side - shell::rail_w(self)) * collapse };
             let side = egui::Panel::left("nav").resizable(false)
                 .exact_size(side_w)
-                .frame(side_frame)
+                .frame(if phone { egui::Frame::new() } else { side_frame })
                 .show_separator_line(false)
                 .show(ui, |ui| {
+                    if phone {
+                        return;
+                    }
                     if let (Some([a, px]), Some(bg)) = (app_style.nav_item.cover_tint.filter(|_| !light && !self.flat_bg), self.bg.as_ref()) {
                         // The cover's blur showing through the top of the sidebar, fading out.
                         let r = ui.max_rect().expand2(egui::vec2(14.0, 0.0));
@@ -2395,7 +2424,7 @@ impl eframe::App for App {
                     shell::sidebar(self, ui)
                 });
             // Once it's all the way open, and Now Playing isn't over it: its edge drags.
-            if collapse < 0.01 && !shell::is_rail(self) && (np == 0.0 || shell::sidebar_resizing(&ctx)) {
+            if !phone && collapse < 0.01 && !shell::is_rail(self) && (np == 0.0 || shell::sidebar_resizing(&ctx)) {
                 shell::sidebar_resize_handle(self, &ctx, side.response.rect - side_frame.outer_margin);
             } else {
                 shell::sidebar_resize_settle(self, &ctx);
@@ -2432,7 +2461,7 @@ impl eframe::App for App {
             }
             let sheet = app_style.sheet.map_or((Color32::TRANSPARENT, 0), |[a, r]| (theme::glass(a), r as u8));
             let _content = egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(sheet.0).corner_radius(egui::CornerRadius { nw: sheet.1, ne: 0, sw: 0, se: 0 }).inner_margin(egui::Margin { left: 28, right: 0, top: titlebar::top_margin(14, 42.0), bottom: 0 }))
+                .frame(egui::Frame::new().fill(sheet.0).corner_radius(egui::CornerRadius { nw: sheet.1, ne: 0, sw: 0, se: 0 }).inner_margin(egui::Margin { left: if phone { 14 } else { 28 }, right: if phone { 10 } else { 0 }, top: if phone { 8 } else { titlebar::top_margin(14, 42.0) }, bottom: 0 }))
                 .show(ui, |ui| {
                     let glass = crate::shader::glass_ready() && !light;
                     let under_top = glass && app_style.glass.top_bar.is_some();
@@ -2443,7 +2472,7 @@ impl eframe::App for App {
                     if !under_top && !under_bar {
                         self.page_insets = [0.0, 0.0];
                         let back = shell::top_bar(self, ui);
-                        ui.add_space(6.0);
+                        ui.add_space(if phone { 14.0 } else { 6.0 });
                         ui.scope_builder(egui::UiBuilder::new().scope_id(page_id), |ui| pages::page(self, ui, now));
                         return back;
                     }
@@ -2492,7 +2521,7 @@ impl eframe::App for App {
         if self.np_open {
             self.settings_open = false;
         }
-        let under_bar = if self.fullscreen { 0.0 } else { self.bar_height() };
+        let under_bar = if self.fullscreen { 0.0 } else { self.bar_height() + if self.np_open { 0.0 } else { tabs_h(&ctx) } };
         pages::settings_sheet(self, &ctx, screen.with_max_y(screen.bottom() - under_bar));
         if np > 0.001 {
             theme::set_mode(&ctx, false);
@@ -2535,6 +2564,34 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.zoom = ctx.zoom_factor();
+        // On a phone, keep clear of the status bar and the gesture bar.
+        #[cfg(target_os = "android")]
+        if let Some(area) = crate::platform::safe_area(ctx.pixels_per_point()) {
+            raw.safe_area_insets = Some(area);
+        }
+        // A link shared to the app, or opened with it, opens here.
+        #[cfg(target_os = "android")]
+        for text in crate::platform::take_shared() {
+            if let Some(link) = crate::link::parse(&text) {
+                self.actions.push(Action::OpenLink(link, false));
+            }
+        }
+        // The system's Back: back a page, and from the first one to the home screen.
+        #[cfg(target_os = "android")]
+        {
+            let pressed = raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::BrowserBack, pressed: true, repeat: false, .. }));
+            raw.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::BrowserBack, .. }));
+            if pressed {
+                if egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer()).is_some() {
+                    // A menu or dialog takes it, as Esc would.
+                    raw.events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
+                } else if self.fullscreen || self.np_open || self.settings_open || self.search_all_shown().is_some() || !self.back.is_empty() {
+                    self.nav_back(ctx);
+                } else {
+                    crate::platform::move_to_back();
+                }
+            }
+        }
         dev::dev_script(ctx, raw);
         row_drag::note_pointer(ctx, &raw.events);
         // Dev hook: YTM_LOG_WHEEL=1 logs the wheel events the window sends.
@@ -3027,6 +3084,17 @@ fn too_big(size: egui::Vec2, monitor: egui::Vec2) -> bool {
 fn updatable() -> bool {
     static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *UPDATABLE.get_or_init(|| crate::update::installed() || crate::update::portable_dir().is_some() || crate::update::packaged())
+}
+
+/// A phone held upright: tabs along the bottom instead of the sidebar, and pages laid out
+/// for a narrow screen.
+pub fn phone(ctx: &egui::Context) -> bool {
+    cfg!(target_os = "android") && ctx.content_rect().width() < 600.0
+}
+
+/// The phone's tab bar's height, when it's shown.
+pub fn tabs_h(ctx: &egui::Context) -> f32 {
+    if phone(ctx) { shell::TABS_H } else { 0.0 }
 }
 
 pub fn fmt_time(secs: u32) -> String {

@@ -216,6 +216,12 @@ impl AudioStatus {
         (d > 0).then(|| Duration::from_millis(d))
     }
 
+    /// Paused (or on the way there) by Pause, the sleep timer or the system, until Play
+    /// or a new song.
+    pub fn paused(&self) -> bool {
+        self.hushed.load(Ordering::Relaxed)
+    }
+
     /// Whether the song asked for as `generation` is playing, not the one before it still
     /// going until the engine gets to the new one.
     pub fn started(&self, generation: u64) -> bool {
@@ -2938,6 +2944,24 @@ mod tests {
         audio.send(AudioCmd::SleepAt(Some(Instant::now() + Duration::from_millis(30))));
         std::thread::sleep(Duration::from_millis(300));
         assert!(audio.status.hushed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_pause_with_the_song_called_off_stays_paused_until_play() {
+        let (events, _rx) = unbounded();
+        let audio = spawn(1.0, false, Destination::default(), events, || {});
+        // As Pause while a song loads: the load is called off, then the engine pauses.
+        audio.send(AudioCmd::Stop);
+        audio.send(AudioCmd::Pause);
+        let up = Instant::now();
+        while !audio.status.paused() {
+            assert!(up.elapsed() < Duration::from_secs(30), "the engine never paused");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Nothing comes to start: it stays paused, and not playing, so no clock runs.
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(audio.status.paused());
+        assert!(!audio.status.playing.load(Ordering::Relaxed));
     }
 
     #[test]

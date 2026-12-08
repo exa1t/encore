@@ -26,6 +26,8 @@ const WORKERS: usize = 4;
 /// Tries per block before the download gives up, waiting a little longer each time
 /// (about half a minute in all): long enough to ride out a dropped connection.
 const RETRIES: u32 = 6;
+/// Retries for a host that can't be reached once the other host and a fresh URL failed too.
+const UNREACHABLE_RETRIES: u32 = 2;
 /// A response that delivers nothing for this long is dead; a slow one that keeps
 /// delivering is fine, however long the block takes.
 const STALL: Duration = Duration::from_secs(20);
@@ -449,7 +451,7 @@ impl UrlSlot {
                 false
             }
             Ok(media) => {
-                log::info!("stream URL refreshed after 403");
+                log::info!("stream URL refreshed (now on {})", match &media { Media::File(u) => host_of(u).unwrap_or("?"), _ => "segments" });
                 *slot = (media, slot.1 + 1);
                 true
             }
@@ -458,6 +460,16 @@ impl UrlSlot {
                 false
             }
         }
+    }
+
+    /// `renew` for a stream whose hosts can't be reached: once only, so a network that
+    /// reaches none of YouTube's servers fails the song in seconds instead of minutes.
+    async fn renew_unreachable(&self, seen: u32) -> bool {
+        let current = self.url.lock().await.1;
+        if current > 0 && seen == current {
+            return false;
+        }
+        self.renew(seen).await
     }
 
     /// Moves a stream that `tried_host` couldn't be reached on, or that sent nothing from
@@ -476,7 +488,7 @@ impl UrlSlot {
         }
         // All of them or none: segments on two hosts would be two streams to keep track of.
         let Some(next) = urls.iter().map(|u| second_host(u)).collect::<Option<Vec<String>>>() else { return false };
-        log::warn!("stream host unreachable or not answering, trying the other one YouTube named");
+        log::warn!("stream host {tried_host} unreachable or not answering, trying the other one YouTube named ({})", next.first().and_then(|u| host_of(u)).unwrap_or("?"));
         urls.clone_from_slice(&next);
         true
     }
@@ -617,7 +629,15 @@ pub async fn download_behind(http: reqwest::Client, media: Media, ua: String, sh
                         Err(e) if unresponsive(&e) && slot.fall_back(host_of(&url).unwrap_or_default()).await => {
                             log::warn!("{what}: {e:#}");
                         }
-                        Err(e) if attempt < RETRIES && !is_forbidden(&e) => {
+                        // Both hosts dead (a network that can't reach this server cluster at
+                        // all): a fresh URL from YouTube, which may name other servers, rather
+                        // than the same dead ones again for a minute.
+                        Err(e) if unresponsive(&e) && slot.renew_unreachable(version).await => {
+                            log::warn!("{what}: {e:#}; asked YouTube for a fresh stream URL");
+                        }
+                        // Still unreachable with nothing new to try: a few retries (the network
+                        // may be coming back), not the full count, each one a connect timeout.
+                        Err(e) if attempt < if unresponsive(&e) { UNREACHABLE_RETRIES } else { RETRIES } && !is_forbidden(&e) => {
                             attempt += 1;
                             log::warn!("{what}: {e:#} (retry {attempt})");
                             tokio::time::sleep(Duration::from_millis(400 * (attempt * attempt) as u64)).await;

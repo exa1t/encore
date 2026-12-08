@@ -12,3 +12,7 @@ server/node_modules/
 target-bisect/
 result
 /.wrangler/
+
+# Android build output and the local signing key.
+/android/out/
+/android/*.keystore

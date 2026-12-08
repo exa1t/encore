@@ -1243,8 +1243,12 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     ui.add_space(18.0);
     // Your own playlist's cover opens Edit playlist, where its picture changes too.
     let editable = app.logged_in && !is_album && c.owned && !matches!(id, "LM" | "SE");
-    ui.horizontal_top(|ui| {
-        let (img, img_resp) = ui.allocate_exact_size(Vec2::splat(232.0), if editable { Sense::click() } else { Sense::hover() });
+    // On a narrow window (a phone) the words go under the cover, not beside it.
+    let narrow = cfg!(target_os = "android") && ui.available_width() < 560.0;
+    let side = if narrow { 232.0_f32.min(ui.available_width() * 0.62) } else { 232.0 };
+    let layout = if narrow { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Min) };
+    ui.with_layout(layout, |ui| {
+        let (img, img_resp) = ui.allocate_exact_size(Vec2::splat(side), if editable { Sense::click() } else { Sense::hover() });
         let img = if look.app.header_art_hover != 1.0 { Rect::from_center_size(img.center(), img.size() * (1.0 + (look.app.header_art_hover - 1.0) * theme::anim_bool(ui.ctx(), "header-art-h", img_resp.hovered(), 0.2))) } else { img };
         let [sy, sb, sa] = look.app.header_art_shadow.unwrap_or([0.0, 40.0, 0.5]);
         widgets::soft_shadow(ui, img.translate(vec2(0.0, sy)), 10.0, sb, sa);
@@ -1262,10 +1266,10 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 acts.push(Action::EditPlaylist);
             }
         }
-        ui.add_space(26.0);
+        ui.add_space(if narrow { 14.0 } else { 26.0 });
         ui.vertical(|ui| {
             let full = ui.available_width();
-            ui.add_space(24.0);
+            ui.add_space(if narrow { 0.0 } else { 24.0 });
             ui.vertical(|ui| {
                 ui.set_max_width(full.min(760.0));
                 let kind = if is_album { tr!("ui-album") } else if c.is_show() { tr!("ui-podcast") } else { tr!("transfer-playlist") };
@@ -1537,13 +1541,17 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     if scrim > 0.002 {
         super::shell::picture_wash(ui.painter(), hero, egui::CornerRadius::same(theme::corner(14.0) as u8), theme::corner(14.0), egui::Rangef::new(base.y - 210.0, base.y - 110.0), 0.0, scrim);
     }
-    ui.painter().text(base - vec2(0.0, 44.0), Align2::LEFT_BOTTOM, &a.name, theme::bold(58.0), Color32::WHITE);
+    // A long name on a narrow page gets smaller rather than run off the edge.
+    let name_w = ui.painter().layout_no_wrap(a.name.clone(), theme::bold(58.0), Color32::WHITE).size().x;
+    let name_px = if name_w > w - 56.0 { (58.0 * (w - 56.0) / name_w).max(26.0) } else { 58.0 };
+    ui.painter().text(base - vec2(0.0, 44.0 * name_px / 58.0), Align2::LEFT_BOTTOM, &a.name, theme::bold(name_px), Color32::WHITE);
     if let Some(s) = a.subscribers {
         ui.painter().text(base - vec2(0.0, 18.0), Align2::LEFT_BOTTOM, crate::tr!("status-subscribers", count = s, shown = crate::i18n::decimal(&compact(s))), theme::regular(14.0), theme::text_dim());
     }
     ui.add_space(18.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
+    // On to a second line where they don't all fit.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
         play_pill(ui, acts, &Target::Artist(id.to_owned()), &header_tracks, &app.find, &app.page);
         if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() && !header_tracks.is_empty() {
             acts.push(Action::Shuffle(header_tracks.clone()));
@@ -4960,16 +4968,23 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
     // more, as wide as it was last frame, so the text never runs under it.
     let drawn = ui.scope_id().with(("setting-control", title));
     let control_w = control_w.max(ui.data(|d| d.get_temp::<f32>(drawn)).unwrap_or(0.0));
-    let text_w = (w - control_w - 20.0).max(200.0);
+    // On a phone: as wide as the control was drawn last frame (a switch is narrow), and
+    // under the text where the two don't both fit on the line.
+    let phone = super::phone(ui.ctx());
+    let used_id = drawn.with("used");
+    let need = if phone { ui.data(|d| d.get_temp::<f32>(used_id)).unwrap_or(control_w) } else { control_w };
+    let stacked = phone && w - need - 20.0 < 170.0;
+    let text_w = if stacked { w } else if phone { w - need - 20.0 } else { (w - control_w - 20.0).max(200.0) };
     let base = widgets::ui_base();
     let title_g = widgets::galley_based(ui, title, theme::semibold(14.5), theme::text(), text_w, base);
     // Up to three lines, and as many again for each line the description starts itself.
     let desc_g = desc.map(|d| widgets::galley_wrapped_based(ui, d, theme::regular(12.5), theme::text_dim(), text_w, 3 * (1 + d.matches('\n').count()), base));
     let text_h = title_g.size().y + desc_g.as_ref().map_or(0.0, |g| g.size().y + 3.0);
-    let h = (text_h + 26.0).max(58.0);
+    const STACKED_CONTROL_H: f32 = 44.0;
+    let h = if stacked { text_h + 34.0 + STACKED_CONTROL_H } else { (text_h + 26.0).max(58.0) };
     let (rect, row) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let fade = if ui.is_enabled() { 1.0 } else { 0.45 };
-    let top = rect.center().y - text_h / 2.0;
+    let top = if stacked { rect.top() + 13.0 } else { rect.center().y - text_h / 2.0 };
     // In a right-to-left language, the text starts at the right of its column.
     let x = |g: &egui::Galley| if base.is_some() { rect.left() + text_w - g.size().x } else { rect.left() };
     let title_pos = pos2(x(&title_g), top);
@@ -4978,10 +4993,18 @@ fn setting_row_response(ui: &mut Ui, title: &str, desc: Option<&str>, control_w:
         let desc_pos = pos2(x(&g), top + title_g.size().y + 3.0);
         widgets::galley_tipped(ui, desc_pos, g, theme::with_alpha(theme::text_dim(), fade), d);
     }
-    let ctl = Rect::from_min_max(pos2(rect.left() + text_w + 20.0, rect.top()), rect.max);
+    let ctl = if stacked {
+        Rect::from_min_size(pos2(rect.left(), rect.bottom() - STACKED_CONTROL_H - 8.0), vec2(w, STACKED_CONTROL_H))
+    } else {
+        Rect::from_min_max(pos2(rect.left() + text_w + 20.0, rect.top()), rect.max)
+    };
     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)));
     control(&mut cui);
     let used = cui.min_rect().width();
+    if phone && ui.data(|d| d.get_temp::<f32>(used_id)).is_none_or(|was| (was - used).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(used_id, used));
+        ui.ctx().request_repaint();
+    }
     if used > control_w + 0.5 {
         ui.data_mut(|d| d.insert_temp(drawn, used));
         ui.ctx().request_repaint();

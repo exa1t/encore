@@ -1412,6 +1412,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     let [title_px, artist_px] = np.fullscreen_text_px.filter(|_| app.fullscreen).unwrap_or([np.title_px, np.artist_px]);
     let title_card = np.fullscreen_title_card.filter(|_| app.fullscreen).or(np.title_card);
     let pad = title_card.map_or(0.0, |c| c.pad);
+    // On a phone the cover is small: the title may run the column's width, not just the cover's.
+    let side = if super::phone(ui.ctx()) && title_card.is_none() { col.width() - 32.0 } else { side };
     let w = side.min(col.width()).min(np.title_max_px.unwrap_or(f32::INFINITY)) - pad * 2.0;
     let joined = title_card.is_some_and(|c| c.attached);
     let title_y = art.bottom().min(col.bottom() - title_px - artist_px - 24.0) + if joined { pad.max(12.0) } else { 22.0 };
@@ -1449,7 +1451,9 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
         // Laid out in the block's alignment.
         let at = |text: &str, font: egui::FontId, ui: &Ui| {
             let g = widgets::galley(ui, text, font, Color32::WHITE, w);
-            match np.title_align {
+            // On a phone, under the small cover: centred, as it's as wide as the screen.
+            let align = if super::phone(ui.ctx()) && title_card.is_none() { crate::preset::Align::Center } else { np.title_align };
+            match align {
                 crate::preset::Align::Left => art.left() + pad,
                 crate::preset::Align::Center => col.center().x - g.size().x / 2.0,
                 crate::preset::Align::Right => art.right() - pad - g.size().x,

@@ -1,4 +1,30 @@
 <div align="center">
+  <img src="android/encore-logo.svg" alt="Encore app icon" width="96">
+  <h1>Encore</h1>
+  <p><strong>ytm-rs on Android.</strong> The same app, the same interface, on your phone.</p>
+</div>
+
+Encore is an Android port of [ytm-rs](https://github.com/grapedjuice/ytm-rs) by
+[grapedjuice](https://github.com/grapedjuice). The Rust code and the egui interface are
+theirs. This fork adds a phone layout (bottom tabs, safe areas, back gesture),
+background playback with media controls, audio focus, a home-screen widget, share and
+open links, and downloads to `Download/ytm-rs`.
+
+**Download:** the APK is on the [Releases](../../releases) page. It runs on 64-bit phones
+with Android 8 or later. Allow "Install unknown apps" for the app you open it from, then
+sign in inside the app.
+
+**Build it yourself:** see [android/README.md](android/README.md).
+
+Encore is licensed under the GPL-3.0, like ytm-rs (see [LICENSE](LICENSE)). It isn't
+affiliated with or endorsed by YouTube or Google, or by the ytm-rs project. Bugs in the
+Android port go to this fork's issues, not to ytm-rs.
+
+The original ytm-rs README follows.
+
+---
+
+<div align="center">
   <img src="assets/icon/icon.png" alt="ytm-rs app icon" width="96">
   <h1>ytm-rs</h1>
   <p><strong>YouTube Music in a fast, native desktop app.</strong></p>

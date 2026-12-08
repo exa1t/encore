@@ -102,6 +102,27 @@ static STATE: LazyLock<RwLock<State>> =
 
 /// Music\ytm-rs.
 pub fn default_folder() -> PathBuf {
+    // Android: the phone's own Download/ytm-rs, where the Files app and music players see the
+    // songs. Android 11 on lets an app write there with no permission; on an older one (or if
+    // it's refused) the app's own folder, Android/data/com.ytmrs.app/files/Music. Download
+    // rather than Music: Music takes audio files only, and a download starts as a `.part`.
+    #[cfg(target_os = "android")]
+    {
+        static FOLDER: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        let shared = FOLDER.get_or_init(|| {
+            let dir = PathBuf::from("/storage/emulated/0/Download/ytm-rs");
+            let probe = dir.join(".ytm-rs-probe");
+            let ok = std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&probe, b"").is_ok();
+            let _ = std::fs::remove_file(&probe);
+            ok.then_some(dir)
+        });
+        if let Some(dir) = shared {
+            return dir.clone();
+        }
+        if let Some(dir) = crate::platform::app().and_then(|a| a.external_data_path()) {
+            return dir.join("Music");
+        }
+    }
     let base = directories::UserDirs::new()
         .and_then(|u| u.audio_dir().map(Path::to_path_buf).or_else(|| Some(u.home_dir().join("Music"))))
         .unwrap_or_else(|| PathBuf::from("."));
@@ -393,7 +414,7 @@ fn retime_settled(video_id: &str, wait: impl FnOnce()) -> bool {
 pub fn pick_folder(ctx: &egui::Context) {
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        if let Some(dir) = rfd::FileDialog::new().set_title(crate::tr!("settings-download-folder")).set_directory(folder()).pick_folder() {
+        if let Some(dir) = crate::filepick::FileDialog::new().set_title(crate::tr!("settings-download-folder")).set_directory(folder()).pick_folder() {
             set_folder(dir);
             ctx.request_repaint();
         }

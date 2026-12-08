@@ -1,0 +1,293 @@
+package com.ytmrs.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * Keeps the app running while music plays with the screen off or another app in front
+ * (Android stops background apps otherwise), and shows the playback notification. The
+ * MediaSession behind it gives the lock-screen and headset controls; their presses go to
+ * the Rust side as souvlaki events (see vendor/souvlaki/src/platform/android).
+ */
+public class MediaService extends Service {
+    static final String CHANNEL = "playback";
+    static final int NOTIFICATION = 1;
+    static final String ACTION = "com.ytmrs.app.MEDIA";
+
+    // Event codes, as souvlaki's Android platform reads them.
+    static final int PLAY = 0, PAUSE = 1, TOGGLE = 2, NEXT = 3, PREVIOUS = 4, STOP = 5, SEEK = 6;
+
+    static native void nativeMediaEvent(int code, long arg);
+
+    private static MediaSession session;
+    private static Context app;
+    private static String title = "", artist = "", album = "", coverUrl = "";
+    private static Bitmap cover;
+    private static long length = -1;
+    private static int state; // 0 stopped, 1 paused, 2 playing
+    private static boolean running;
+    private static PowerManager.WakeLock wake;
+    private static Bitmap smallCover;
+    private static AudioManager audio;
+    private static AudioFocusRequest focus;
+    private static boolean hasFocus, resumeOnGain;
+
+    // For the widget (PlayerWidget).
+    static synchronized boolean alive() { return session != null; }
+    static synchronized String title() { return title; }
+    static synchronized String artist() { return artist; }
+    static synchronized Bitmap smallCover() { return smallCover; }
+    static synchronized boolean playing() { return state == 2; }
+
+    /** Called once from MainActivity.onCreate. */
+    static synchronized void init(Context context) {
+        if (session != null) return;
+        app = context.getApplicationContext();
+        NotificationManager nm = app.getSystemService(NotificationManager.class);
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+
+        session = new MediaSession(app, "ytm-rs");
+        session.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { nativeMediaEvent(PLAY, 0); }
+            @Override public void onPause() { nativeMediaEvent(PAUSE, 0); }
+            @Override public void onSkipToNext() { nativeMediaEvent(NEXT, 0); }
+            @Override public void onSkipToPrevious() { nativeMediaEvent(PREVIOUS, 0); }
+            @Override public void onStop() { nativeMediaEvent(STOP, 0); }
+            @Override public void onSeekTo(long pos) { nativeMediaEvent(SEEK, pos); }
+        });
+        Intent open = new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        session.setSessionActivity(PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_IMMUTABLE));
+        session.setActive(true);
+
+        // The CPU must not sleep under the music (audio is decoded in the app).
+        PowerManager pm = app.getSystemService(PowerManager.class);
+        wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ytm-rs:playback");
+        wake.setReferenceCounted(false);
+
+        // Another app's sound, or a call: pause for it, and on again after a short one.
+        audio = app.getSystemService(AudioManager.class);
+        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                // A notification's sound just turns it down a moment (the system does that).
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(change -> {
+                    // Decided under the lock, sent to the Rust side outside it: that side may be
+                    // waiting on this lock itself, to report the song's state.
+                    int send = -1;
+                    synchronized (MediaService.class) {
+                        if (change == AudioManager.AUDIOFOCUS_GAIN) {
+                            hasFocus = true;
+                            if (resumeOnGain) { resumeOnGain = false; send = PLAY; }
+                        } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                            hasFocus = false;
+                            resumeOnGain = false;
+                            if (state == 2) send = PAUSE;
+                        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            if (state == 2) { resumeOnGain = true; send = PAUSE; }
+                        }
+                    }
+                    if (send >= 0) nativeMediaEvent(send, 0);
+                })
+                .build();
+
+        // Headphones pulled out or Bluetooth gone: pause, rather than play out loud.
+        BroadcastReceiver noisy = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                if (state == 2) nativeMediaEvent(PAUSE, 0);
+            }
+        };
+        IntentFilter f = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(noisy, f, Context.RECEIVER_NOT_EXPORTED);
+        else app.registerReceiver(noisy, f);
+    }
+
+    /** The app is closing: no music, no notification, and the widget back to opening the app. */
+    static void shutdown() {
+        synchronized (MediaService.class) {
+            if (app == null) return;
+            state = 0;
+            if (hasFocus) { audio.abandonAudioFocusRequest(focus); hasFocus = false; }
+            if (wake != null) wake.release();
+            if (session != null) { session.setActive(false); session.release(); session = null; }
+            running = false;
+        }
+        app.stopService(new Intent(app, MediaService.class));
+        app.getSystemService(NotificationManager.class).cancel(NOTIFICATION);
+        PlayerWidget.update(app);
+    }
+
+    static synchronized void setMetadata(String t, String a, String al, String c, long len) {
+        if (session == null) return;
+        title = t; artist = a; album = al; length = len;
+        if (!c.equals(coverUrl)) {
+            coverUrl = c;
+            cover = null;
+            smallCover = null;
+            if (!c.isEmpty()) loadCover(c);
+        }
+        publishMetadata();
+        refresh();
+    }
+
+    static synchronized void setPlayback(int s, long pos) {
+        if (session == null) return;
+        state = s;
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+        int ps = s == 2 ? PlaybackState.STATE_PLAYING : s == 1 ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_STOPPED;
+        session.setPlaybackState(new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(ps, pos < 0 ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : pos, s == 2 ? 1f : 0f)
+                .build());
+        if (s == 2) wake.acquire(); else wake.release();
+        if (s == 2 && !hasFocus) {
+            hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            resumeOnGain = false;
+        } else if (s == 0 && hasFocus) {
+            audio.abandonAudioFocusRequest(focus);
+            hasFocus = false;
+        }
+        refresh();
+    }
+
+    private static void publishMetadata() {
+        MediaMetadata.Builder b = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, album);
+        if (length > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, length);
+        if (cover != null) b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
+        session.setMetadata(b.build());
+    }
+
+    private static void loadCover(final String url) {
+        new Thread(() -> {
+            Bitmap bmp = null;
+            try {
+                if (url.startsWith("http")) {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(10000);
+                    try (InputStream in = c.getInputStream()) { bmp = BitmapFactory.decodeStream(in); }
+                } else {
+                    bmp = BitmapFactory.decodeFile(url.startsWith("file://") ? Uri_decode(url.substring(7)) : url);
+                }
+            } catch (Exception e) {
+                // No picture, then.
+            }
+            synchronized (MediaService.class) {
+                if (!url.equals(coverUrl)) return;
+                cover = bmp;
+                smallCover = bmp == null ? null : Bitmap.createScaledBitmap(bmp, 192, 192 * bmp.getHeight() / Math.max(1, bmp.getWidth()), true);
+                publishMetadata();
+                refresh();
+            }
+        }, "cover").start();
+    }
+
+    private static String Uri_decode(String s) {
+        return android.net.Uri.decode(s);
+    }
+
+    /** Starts the service on first play; afterwards just redraws the notification. */
+    private static void refresh() {
+        if (app == null) return;
+        PlayerWidget.update(app);
+        if (state == 0 && !running) return;
+        if (!running) {
+            if (state != 2) return;
+            running = true;
+            app.startForegroundService(new Intent(app, MediaService.class));
+            return;
+        }
+        app.getSystemService(NotificationManager.class).notify(NOTIFICATION, build(app));
+    }
+
+    private static PendingIntent action(Context c, int code) {
+        Intent i = new Intent(c, MediaService.class).setAction(ACTION).putExtra("code", code);
+        return PendingIntent.getService(c, 10 + code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    static Notification build(Context c) {
+        boolean playing = state == 2;
+        Notification.Builder b = new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title.isEmpty() ? "ytm-rs" : title)
+                .setContentText(artist)
+                .setLargeIcon(cover)
+                .setOngoing(playing)
+                .setShowWhen(false)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(session.getController().getSessionActivity())
+                .setDeleteIntent(action(c, STOP))
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous, "Previous", action(c, PREVIOUS)).build())
+                .addAction(new Notification.Action.Builder(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                        playing ? "Pause" : "Play", action(c, TOGGLE)).build())
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, "Next", action(c, NEXT)).build())
+                .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
+        return b.build();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        Notification n = build(this);
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(NOTIFICATION, n);
+        }
+        if (intent != null && ACTION.equals(intent.getAction())) {
+            nativeMediaEvent(intent.getIntExtra("code", -1), 0);
+        }
+        return START_NOT_STICKY;
+    }
+
+    /** Swiping the app away from recent apps stops the music with it. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        nativeMediaEvent(STOP, 0);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+        running = false;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        if (wake != null) wake.release();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

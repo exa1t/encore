@@ -7,6 +7,9 @@ use std::{fmt::Debug, time::Duration};
 
 pub use config::*;
 pub use platform::{Error, MediaControls};
+/// ytm-rs: a media button pressed on Android (the app's JNI callback passes it on).
+#[cfg(target_os = "android")]
+pub use platform::{dispatch as android_event, set_activity as android_set_activity};
 
 /// The status of media playback.
 #[derive(Clone, PartialEq, Eq, Debug)]

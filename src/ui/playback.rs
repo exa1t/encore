@@ -438,20 +438,27 @@ impl App {
             Some(_) if self.jam.active() => self.set_sleep(None),
             Some(Sleep::At(at)) if at <= std::time::Instant::now() => {
                 self.sleep = None;
-                // The audio thread's pause doesn't hold back a song still loading: it would
-                // start once it came. Call it off, to wait where it was for Play.
-                if self.buffering {
-                    let at = self.audio.status.position();
-                    self.generation += 1;
-                    self.audio.status.wanted_gen.store(self.generation, Ordering::Relaxed);
-                    self.audio.send(AudioCmd::Stop);
-                    self.seek_drag = None;
-                    self.resume_counts = at.is_zero();
-                    self.hold_interrupted_track(at);
-                }
+                self.call_off_load();
             }
             _ => {}
         }
+    }
+
+    /// The audio thread's pause doesn't hold back a song still loading: it would start once
+    /// it came (and one that failed would skip on to the next, playing). Call it off, to
+    /// wait where it was for Play, which loads it afresh. Whether it was called off.
+    pub(super) fn call_off_load(&mut self) -> bool {
+        if !self.buffering {
+            return false;
+        }
+        let at = self.audio.status.position();
+        self.generation += 1;
+        self.audio.status.wanted_gen.store(self.generation, Ordering::Relaxed);
+        self.audio.send(AudioCmd::Stop);
+        self.seek_drag = None;
+        self.resume_counts = at.is_zero();
+        self.hold_interrupted_track(at);
+        true
     }
 
     /// The song ran out with the sleep timer set to its end: the next song waits at its
@@ -490,6 +497,12 @@ impl App {
     pub(super) fn recover(&mut self, at: Duration, failure: crate::stream::DownloadFailure) {
         const MAX_RECOVERIES: u32 = 3;
         let reason = failure.reason;
+        // Paused: reopening would play it. Play opens it afresh from there.
+        if self.audio.status.paused() {
+            log::warn!("playback interrupted at {at:?} while paused ({reason}); waiting for Play");
+            self.hold_interrupted_track(at);
+            return;
+        }
         if failure.offer_backup && self.offer_backup_stream(at) {
             log::warn!("playback interrupted at {at:?} ({reason}); offering the backup stream");
             return;
@@ -1153,6 +1166,11 @@ impl App {
             // another device's).
             let report = std::mem::take(&mut self.resume_counts);
             self.play_current_at(at, report);
+            return;
+        }
+        // Pause while the song loads: it waits instead of starting when it comes.
+        if self.call_off_load() {
+            self.audio.send(AudioCmd::Pause);
             return;
         }
         let playing = self.playing();

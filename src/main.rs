@@ -35,6 +35,7 @@ mod lastfm;
 mod scrobble_store;
 #[cfg(test)]
 mod scrobble_tests;
+#[cfg_attr(target_os = "android", path = "android/login.rs")]
 mod login;
 mod link;
 mod listenbrainz;
@@ -46,6 +47,7 @@ mod macos;
 mod m4a;
 mod media;
 mod model;
+#[cfg_attr(target_os = "android", path = "android/node.rs")]
 mod node;
 mod notify;
 mod open;
@@ -59,7 +61,9 @@ mod stream;
 mod theme;
 mod transfer;
 mod translate;
+#[cfg_attr(target_os = "android", path = "android/tray.rs")]
 mod tray;
+#[cfg_attr(target_os = "android", path = "android/turnstile.rs")]
 mod turnstile;
 mod ui;
 mod update;
@@ -69,6 +73,15 @@ mod ytdlp;
 mod ytm;
 mod vault;
 mod ytmapi;
+#[cfg(target_os = "android")]
+#[path = "android/platform.rs"]
+mod platform;
+// File pickers: the system's dialogs, through rfd, or Android's document picker.
+#[cfg(not(target_os = "android"))]
+use rfd as filepick;
+#[cfg(target_os = "android")]
+#[path = "android/filepick.rs"]
+mod filepick;
 
 use std::sync::{Arc, OnceLock};
 
@@ -76,9 +89,13 @@ use crossbeam_channel::unbounded;
 
 /// Window size on first launch, and the smallest it may be (points).
 pub const DEFAULT_SIZE: [f32; 2] = [1200.0, 780.0];
+#[cfg(not(target_os = "android"))]
 pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
+/// A phone in portrait is about 360-430 points wide: the screen is the window.
+#[cfg(target_os = "android")]
+pub const MIN_SIZE: [f32; 2] = [320.0, 320.0];
 
-fn main() -> eframe::Result {
+pub fn main() -> eframe::Result {
     // glibc gives each thread that allocates its own heap (up to 8 per core), and what a
     // song frees in one isn't reused by the next song's threads: on Linux the app grew a
     // few MB with every song. Two heaps keep the freed memory in use. And big blocks (a
@@ -195,6 +212,8 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         wgpu_options: renderer::wgpu_options(),
+        #[cfg(target_os = "android")]
+        android_app: platform::app(),
         ..Default::default()
     };
 
@@ -385,6 +404,10 @@ fn hwnd(_: &eframe::CreationContext) -> Option<*mut std::ffi::c_void> {
 /// Log to stderr in debug builds; release builds have no console, so log to a file
 /// next to the settings (overwritten each launch).
 fn init_logging() {
+    // Android: android_main has sent the log to logcat already.
+    if cfg!(target_os = "android") {
+        return;
+    }
     let mut builder = env_logger::Builder::from_env(
         // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,ytm_rs=debug cargo build.
         env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,ytm_rs=info")),
