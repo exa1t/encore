@@ -219,6 +219,52 @@ pub fn take_shared() -> Vec<String> {
     std::mem::take(&mut *SHARED.lock().unwrap())
 }
 
+/// What the on-screen keyboard typed (through `KeyboardView`), as egui events, not yet taken.
+static TYPED: Mutex<Vec<egui::Event>> = Mutex::new(Vec::new());
+/// To wake the app when the keyboard types: the UI thread's events don't.
+static CTX: OnceLock<egui::Context> = OnceLock::new();
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_ytmrs_app_KeyboardView_nativeIme(mut env: JNIEnv, _class: JClass, kind: jint, text: JString, before: jint, after: jint) {
+    let text: String = if text.is_null() { String::new() } else { env.get_string(&text).map(Into::into).unwrap_or_default() };
+    if let Some(events) = ime_events(kind, text, before, after) {
+        TYPED.lock().unwrap().extend(events);
+        if let Some(ctx) = CTX.get() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// `KeyboardView`'s kinds: 0 a commit, 1 the word being composed, 2 a delete around the
+/// cursor, 3 the Search key.
+fn ime_events(kind: jint, text: String, before: jint, after: jint) -> Option<Vec<egui::Event>> {
+    use egui::{Event, ImeEvent, Key, Modifiers};
+    Some(match kind {
+        0 => vec![Event::Ime(ImeEvent::Commit(text))],
+        1 => vec![Event::Ime(ImeEvent::Preedit { text, active_range_chars: None })],
+        2 => vec![Event::Ime(ImeEvent::DeleteSurrounding { before_chars: before.max(0) as usize, after_chars: after.max(0) as usize })],
+        3 => [true, false].map(|pressed| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }).to_vec(),
+        _ => return None,
+    })
+}
+
+pub fn take_typed(ctx: &egui::Context) -> Vec<egui::Event> {
+    CTX.get_or_init(|| ctx.clone());
+    std::mem::take(&mut *TYPED.lock().unwrap())
+}
+
+/// The keyboard follows the text field with focus: shown when one takes it (or is tapped
+/// again, after the keyboard was put away), hidden when none has it.
+pub fn keyboard(want: bool, tapped: bool) {
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+    if SHOWN.swap(want, Ordering::Relaxed) == want && !(want && tapped) {
+        return;
+    }
+    if let Err(e) = with_activity(|env, activity| env.call_method(activity, "keyboard", "(Z)V", &[JValue::Bool(want.into())]).map(drop)) {
+        log::warn!("couldn't {} the keyboard: {e:#}", if want { "show" } else { "hide" });
+    }
+}
+
 /// Back with nowhere left to go back to: to the home screen, the music playing on.
 pub fn move_to_back() {
     if let Err(e) = with_activity(|env, activity| env.call_method(activity, "moveToBack", "()V", &[]).map(drop)) {

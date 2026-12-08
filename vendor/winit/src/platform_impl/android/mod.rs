@@ -915,13 +915,10 @@ impl Window {
 
     pub fn set_ime_cursor_area(&self, _position: Position, _size: Size) {}
 
-    pub fn set_ime_allowed(&self, allowed: bool) {
-        if allowed {
-            self.app.show_soft_input(true);
-        } else {
-            self.app.hide_soft_input(true);
-        }
-    }
+    // ytm-rs: the app shows and hides the keyboard itself, for its own text view (see
+    // android/java/com/ytmrs/app/KeyboardView.java); NativeActivity's would take the
+    // keyboard back to a view that gets only key presses.
+    pub fn set_ime_allowed(&self, _allowed: bool) {}
 
     pub fn set_ime_purpose(&self, _purpose: ImePurpose) {}
 

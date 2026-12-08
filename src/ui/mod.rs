@@ -2569,6 +2569,14 @@ impl eframe::App for App {
         if let Some(area) = crate::platform::safe_area(ctx.pixels_per_point()) {
             raw.safe_area_insets = Some(area);
         }
+        // The on-screen keyboard: up while a text field has focus (as of the frame before,
+        // which a tap on the field also brings it back after), and what it typed.
+        #[cfg(target_os = "android")]
+        {
+            let tapped = ctx.input(|i| i.pointer.any_pressed());
+            crate::platform::keyboard(ctx.text_edit_focused(), tapped);
+            raw.events.extend(crate::platform::take_typed(ctx));
+        }
         // A link shared to the app, or opened with it, opens here.
         #[cfg(target_os = "android")]
         for text in crate::platform::take_shared() {
