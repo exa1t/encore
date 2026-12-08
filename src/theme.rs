@@ -1470,8 +1470,55 @@ const HEAVIER: &[(&str, [(&str, u32); 2])] = &[
     ("C:\\Windows\\Fonts\\LeelawUI.ttf", [("C:\\Windows\\Fonts\\LeelaUIb.ttf", 0), ("C:\\Windows\\Fonts\\LeelaUIb.ttf", 0)]),
     ("C:\\Windows\\Fonts\\ebrima.ttf", [("C:\\Windows\\Fonts\\ebrimabd.ttf", 0), ("C:\\Windows\\Fonts\\ebrimabd.ttf", 0)]),
 ];
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+const HEAVIER: &[(&str, [(&str, u32); 2])] = &[
+    ("/system/fonts/NotoSansThai-Regular.ttf", [("/system/fonts/NotoSansThai-Bold.ttf", 0), ("/system/fonts/NotoSansThai-Bold.ttf", 0)]),
+    ("/system/fonts/NotoNaskhArabic-Regular.ttf", [("/system/fonts/NotoNaskhArabic-Bold.ttf", 0), ("/system/fonts/NotoNaskhArabic-Bold.ttf", 0)]),
+    ("/system/fonts/NotoSansHebrew-Regular.ttf", [("/system/fonts/NotoSansHebrew-Bold.ttf", 0), ("/system/fonts/NotoSansHebrew-Bold.ttf", 0)]),
+    ("/system/fonts/NotoSansLao-Regular.ttf", [("/system/fonts/NotoSansLao-Bold.ttf", 0), ("/system/fonts/NotoSansLao-Bold.ttf", 0)]),
+];
+#[cfg(not(any(windows, target_os = "android")))]
 const HEAVIER: &[(&str, [(&str, u32); 2])] = &[];
+
+/// Android's own fonts, which every phone has under these names (a missing one is
+/// skipped). `NotoSansCJK-Regular.ttc` holds Japanese, Korean, Simplified and
+/// Traditional Chinese faces (0 to 3); each covers kana, Hangul and Han, so the one
+/// for the language in use goes first, for its regional Han shapes.
+#[cfg(target_os = "android")]
+fn android_candidates() -> Vec<(&'static str, u32)> {
+    fn cjk_face(locale: &str) -> Option<u32> {
+        let tag = locale.to_ascii_lowercase().replace('_', "-");
+        if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|t| tag.starts_with(t)) {
+            Some(3)
+        } else if tag == "zh" || tag.starts_with("zh-") {
+            Some(2)
+        } else if tag == "ja" || tag.starts_with("ja-") {
+            Some(0)
+        } else if tag == "ko" || tag.starts_with("ko-") {
+            Some(1)
+        } else {
+            None
+        }
+    }
+    let cjk = cjk_face(&crate::i18n::current()).or_else(|| sys_locale::get_locales().find_map(|l| cjk_face(&l))).unwrap_or(0);
+    vec![
+        ("/system/fonts/NotoSansCJK-Regular.ttc", cjk),
+        ("/system/fonts/NotoSansThai-Regular.ttf", 0),
+        ("/system/fonts/NotoNaskhArabic-Regular.ttf", 0),
+        ("/system/fonts/NotoSansHebrew-Regular.ttf", 0),
+        ("/system/fonts/NotoSansDevanagari-VF.ttf", 0),
+        ("/system/fonts/NotoSansDevanagari-Regular.otf", 0),
+        ("/system/fonts/NotoSansBengali-VF.ttf", 0),
+        ("/system/fonts/NotoSansTamil-VF.ttf", 0),
+        ("/system/fonts/NotoSansKhmer-VF.ttf", 0),
+        ("/system/fonts/NotoSansLao-Regular.ttf", 0),
+        ("/system/fonts/NotoSansArmenian-VF.ttf", 0),
+        ("/system/fonts/NotoSansGeorgian-VF.ttf", 0),
+        ("/system/fonts/NotoSansEthiopic-VF.ttf", 0),
+        ("/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf", 0),
+        ("/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf", 0),
+    ]
+}
 
 #[cfg(target_os = "macos")]
 const CANDIDATES: &[(&str, u32)] = &[
@@ -1481,7 +1528,7 @@ const CANDIDATES: &[(&str, u32)] = &[
     ("/System/Library/Fonts/Apple Symbols.ttf", 0),
 ];
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 const CANDIDATES: &[(&str, u32)] = &[
     ("/usr/share/fonts/noto/NotoSans-Regular.ttf", 0),
     ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", 0),
@@ -1555,7 +1602,9 @@ pub fn install_fonts(ctx: &egui::Context, ui_font: &str, others: &[&str]) {
     let system = SYSTEM.get_or_init(|| {
         #[cfg(windows)]
         let candidates = windows_candidates();
-        #[cfg(not(windows))]
+        #[cfg(target_os = "android")]
+        let candidates = android_candidates();
+        #[cfg(not(any(windows, target_os = "android")))]
         let candidates = CANDIDATES;
         std::array::from_fn(|w| {
             candidates
