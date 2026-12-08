@@ -2185,6 +2185,21 @@ impl Backend {
     }
 
     async fn fetch_lyrics(&self, t: &Track) -> LyricsSet {
+        // Lyrics are timed to the song, which a music video can open with an intro before
+        // (or cut into). With YouTube's pair (Premium accounts), take the song's lyrics and
+        // move them to where it starts in the video; otherwise the video's own.
+        if t.has_video()
+            && let Ok(Some((song, at))) = ytm::paired_song_at(&self.api, &t.id).await
+        {
+            let mut set = self.fetch_lyrics_of(&song).await;
+            log::info!("lyrics: {} from its song {}, {at} ms in", t.id, song.id);
+            set.shift(at.clamp(i32::MIN as i64, i32::MAX as i64) as i32);
+            return set;
+        }
+        self.fetch_lyrics_of(t).await
+    }
+
+    async fn fetch_lyrics_of(&self, t: &Track) -> LyricsSet {
         let artist = t.artist_line();
         let (bare_song, main_artist) = ytm::lyrics_names(t);
         let query = lyrics::Query {

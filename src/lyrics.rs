@@ -279,6 +279,21 @@ pub struct LyricsSet {
     pub sources: Vec<Lyrics>,
 }
 
+impl LyricsSet {
+    /// Every timed source `ms` later: a song's lyrics for its music video, where the song
+    /// starts `ms` in (earlier for a negative `ms`). Untimed lyrics have no times to move.
+    pub fn shift(&mut self, ms: i32) {
+        for l in self.sources.iter_mut().filter(|l| l.sync != Sync::None) {
+            for line in &mut l.lines {
+                line.start = line.start.saturating_add(ms).max(0);
+                for p in line.parts.iter_mut().chain(&mut line.timed_roman) {
+                    p.start = p.start.saturating_add(ms).max(0);
+                }
+            }
+        }
+    }
+}
+
 /// A downloaded song's saved lyrics without any source the app can't read: the rest of
 /// the song's lyrics still do.
 fn known_sources<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Lyrics>, D::Error> {
@@ -2453,6 +2468,22 @@ mod tests {
     fn timed(lines: &[(i32, i32, &str, bool)], sync: Sync) -> Lyrics {
         let lines = lines.iter().map(|&(start, dur, text, instrumental)| Line { start, dur, text: text.into(), instrumental, ..Default::default() }).collect();
         Lyrics { lines, sync, provider: Provider::LrclibSynced, language: None, songwriters: vec![], unison: None }
+    }
+
+    #[test]
+    fn a_songs_lyrics_move_to_where_it_starts_in_its_music_video() {
+        let mut words = timed(&[(1000, 2000, "one two", false)], Sync::Word);
+        words.lines[0].parts = vec![Part { start: 1000, dur: 900, text: "one".into(), bg: false }, Part { start: 2000, dur: 1000, text: "two".into(), bg: false }];
+        let plain = timed(&[(0, 0, "plain", false)], Sync::None);
+        let mut set = LyricsSet { sources: vec![words, plain] };
+        // A 12 s intro: everything sung 12 s later, the untimed lyrics as they were.
+        set.shift(12_000);
+        let w = &set.sources[0].lines[0];
+        assert_eq!((w.start, w.parts[0].start, w.parts[1].start, w.dur), (13_000, 13_000, 14_000, 2000));
+        assert_eq!(set.sources[1].lines[0].start, 0);
+        // A video that cuts the song's opening: nothing before the video's start.
+        set.shift(-20_000);
+        assert_eq!((set.sources[0].lines[0].start, set.sources[0].lines[0].parts[1].start), (0, 0));
     }
 
     #[test]
