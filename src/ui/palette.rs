@@ -225,12 +225,12 @@ fn entries(app: &App) -> Vec<Entry> {
     out
 }
 
-/// How well `query` matches `text`, ignoring case: each of its words has its letters in
+/// How well `query` matches `text`, ignoring case and accents: each of its words has its letters in
 /// `text` in order, not always together. Higher is better; letters starting a word, and
 /// ones together, count for more. `None` is no match.
 fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
-    let text: Vec<char> = text.to_lowercase().chars().collect();
-    query.to_lowercase().split_whitespace().try_fold(0, |sum, word| Some(sum + word_score(&word.chars().collect::<Vec<_>>(), &text)?))
+    let text: Vec<char> = crate::i18n::fold(text).chars().collect();
+    crate::i18n::fold(query).split_whitespace().try_fold(0, |sum, word| Some(sum + word_score(&word.chars().collect::<Vec<_>>(), &text)?))
 }
 
 /// The best of the matches of `word` that start at each place its first letter is.

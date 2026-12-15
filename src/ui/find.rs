@@ -10,6 +10,8 @@ use egui::{Rect, Sense, Ui, Vec2, pos2, vec2};
 
 use super::widgets::{icon_at, named};
 use super::{LibTab, Page};
+// Lowercase without accents, so "Été" sorts among the e's and "son tung" finds "Sơn Tùng".
+use crate::i18n::fold;
 use crate::model::{Card, Track};
 use crate::theme::{self, icon};
 
@@ -270,13 +272,6 @@ fn sort_rows(rows: &mut [usize], tracks: &[Track], sort: Sort) {
     }
 }
 
-/// Lowercase without accents, so "Été" sorts among the e's.
-fn fold(s: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    use unicode_normalization::char::is_combining_mark;
-    s.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
-}
-
 /// The rows a Shift-click picks: from `from` to `to` in the order on screen (`shown`, or
 /// the whole list when that's `None`). Just `to` when `from` isn't on show.
 pub fn run(shown: Option<&[usize]>, from: usize, to: usize) -> Vec<usize> {
@@ -314,6 +309,16 @@ mod tests {
         assert!(has_words("Chill Évening Mix", "mix evening"));
         assert!(has_words("Chill Évening Mix", "  CHILL  "));
         assert!(!has_words("Chill Évening Mix", "chill morning"));
+    }
+
+    /// Vietnamese typed without its marks: tones, the hat and horn, and đ.
+    #[test]
+    fn a_vietnamese_name_is_found_without_its_accents() {
+        assert!(has_words("Sơn Tùng M-TP", "son tung"));
+        assert!(has_words("Đen Vâu", "den vau"));
+        assert!(has_words("Đen Vâu", "Đen"));
+        assert!(has_words("Chúng Ta Của Hiện Tại", "chung ta cua hien tai"));
+        assert!(!has_words("Đen Vâu", "dan"));
     }
 
     fn link(name: &str) -> Link {

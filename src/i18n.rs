@@ -172,6 +172,24 @@ pub fn country_name(code: &str) -> String {
 }
 
 /// The message `id`. Each is looked up once a run and kept, so it's cheap every frame.
+/// Lowercase without accents, for matching what someone types without them: "Été" is
+/// "ete", and Vietnamese "Đen Vâu" is "den vau" (its đ has no accent to drop, so it's
+/// made a d by hand, as are a few other letters with a stroke).
+pub fn fold(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+    s.nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'đ' | 'ð' => 'd',
+            'ø' => 'o',
+            'ł' => 'l',
+            c => c,
+        })
+        .collect()
+}
+
 pub fn text(id: &'static str) -> &'static str {
     static KEPT: Mutex<Option<HashMap<&'static str, &'static str>>> = Mutex::new(None);
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());

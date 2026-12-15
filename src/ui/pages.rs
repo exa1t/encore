@@ -2054,7 +2054,7 @@ fn theme_match(words: &[String], section: &str, text: &str) -> bool {
 }
 
 fn words_in(words: &[String], section: &str, text: &str, whole: bool) -> bool {
-    let (section, text) = (section.to_lowercase(), text.to_lowercase());
+    let (section, text) = (crate::i18n::fold(section), crate::i18n::fold(text));
     let (section_one, text_one) = (one_spelling(&section), one_spelling(&text));
     words.iter().enumerate().all(|(i, w)| {
         let (one, last) = (one_spelling(w), i + 1 == words.len());
@@ -2126,7 +2126,7 @@ pub(super) fn settings_sheet(app: &mut App, ctx: &egui::Context, region: Rect) {
         app.settings_page = false;
         return;
     }
-    let words: Vec<String> = app.settings_query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    let words: Vec<String> = crate::i18n::fold(&app.settings_query).split_whitespace().map(str::to_owned).collect();
     FILTER.set(SettingsFilter { words, ..Default::default() });
     let narrow = region.width() < SETTINGS_NARROW;
     // Clear of the window's own buttons, which stay over it.
