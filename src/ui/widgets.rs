@@ -2144,12 +2144,17 @@ pub fn h_scroll<R>(ui: &mut Ui, id: &str, nudge: i32, count: usize, item_width: 
     // The nudge keeps a grid sized to fit exactly (Quick picks) from losing a column to rounding.
     let visible = ((full + gap) / step + 1e-3).floor().max(1.0) as usize;
     // Only whole cards or columns show: one cut off at the edge looks broken, not like a
-    // hint that there's more (the arrows say that).
-    let viewport = (visible as f32 * step - gap).min(full);
+    // hint that there's more (the arrows say that). Not on a phone: there one card fits
+    // whole, which left the rest of the row blank; the shelf takes the screen's width,
+    // the next card coming in at the edge as phones' own shelves do, and a swipe says
+    // there's more.
+    let phone = super::phone(ui.ctx());
+    let viewport = if phone { full } else { (visible as f32 * step - gap).min(full) };
     let starts = shelf_page_starts(count, visible);
     let last_start = *starts.last().unwrap();
-    // Give the last page enough trailing room to land exactly on its first item.
-    let content_width = (last_start as f32 * step + viewport).max(count as f32 * step - gap);
+    // Give the last page enough trailing room to land exactly on its first item. On a
+    // phone, which pages by swiping, the row stops at its last card instead.
+    let content_width = if phone { (count as f32 * step - gap).max(0.0) } else { (last_start as f32 * step + viewport).max(count as f32 * step - gap) };
     let max_scroll = (content_width - viewport).max(0.0);
     let mut reached_end = false;
     // Where the arrows send it, and apart from that where a flick coasts to: the arrows
