@@ -15,11 +15,15 @@ import android.view.inputmethod.InputMethodManager;
  * What the on-screen keyboard types into. NativeActivity gives a keyboard no text box,
  * only key presses, so a keyboard that composes words (Vietnamese Telex in Laban Key,
  * Korean, Japanese, word predictions) or types letters no key press makes ("ế") lost
- * them. This invisible view takes the keyboard instead and hands the Rust side what it
- * commits and composes, which egui's text fields take as IME input.
+ * them. This invisible view takes the keyboard instead, keeps the text the keyboard
+ * writes, and hands the Rust side each change to it as letters deleted and typed, which
+ * egui's text fields take as IME input.
  *
  * Its own copy of the text (the connection's Editable) starts empty each time the
- * keyboard opens, so what the keyboard reads back is what was typed since.
+ * keyboard opens, so what the keyboard reads back is what was typed since. It's emptied
+ * again when the field is tapped or searched from, as the field's text may have changed
+ * without the keyboard (cleared with its ✕, a search run): composing on old text the
+ * field no longer has put words together wrong, and Telex's tones on the wrong letters.
  */
 final class KeyboardView extends View {
     // The kinds nativeIme passes, as src/android/platform.rs reads them.
@@ -50,75 +54,165 @@ final class KeyboardView extends View {
         return new Connection(this);
     }
 
-    /** A text field took focus, or was tapped again after the keyboard was put away. */
+    /**
+     * The field's text changed without the keyboard (cleared with its ✕, a search run,
+     * a tap that may have moved the cursor): start the keyboard over on an empty copy,
+     * as Android's own text boxes do when their text is set. Only while the keyboard is
+     * on this view; posted, as the keyboard may be in the middle of a call to us.
+     */
+    private void forget() {
+        post(() -> {
+            if (wanted && hasFocus()) imm.restartInput(this);
+        });
+    }
+
+    /** Whether a text field wants the keyboard: a late retry of show() checks it. */
+    private boolean wanted;
+
+    /**
+     * A text field took focus, or the app was tapped while one has it. Either way the
+     * keyboard starts over on an empty copy of the text, without the focus going anywhere
+     * (dropping it and taking it back had Laban Key close). Asked again a moment later, as
+     * some keyboards drop a show that comes while they're still settling.
+     */
     void show() {
-        requestFocus();
-        imm.restartInput(this);
+        wanted = true;
+        if (!hasFocus()) {
+            requestFocus();
+            imm.restartInput(this);
+        } else {
+            forget();
+        }
         imm.showSoftInput(this, 0);
+        postDelayed(() -> {
+            if (wanted && hasFocus()) imm.showSoftInput(this, 0);
+        }, 200);
     }
 
     void hide() {
+        wanted = false;
         imm.hideSoftInputFromWindow(getWindowToken(), 0);
         clearFocus();
     }
 
     private static final class Connection extends BaseInputConnection {
-        Connection(View view) {
+        private final KeyboardView view;
+        /** The copy of the text as the field was last given it. */
+        private String shown = "";
+        /** Inside a keyboard's batch edit: the field is told once it ends. */
+        private int batch;
+
+        Connection(KeyboardView view) {
             super(view, true);
+            this.view = view;
+        }
+
+        /**
+         * Give the field what changed in the copy since it was last told: the letters past
+         * the part both still share are deleted, and the new ones typed. Whichever way a
+         * keyboard edits (commits, composing, Telex putting a tone on a letter typed
+         * earlier, replaceText on newer Android), the field ends up with the same text.
+         */
+        void sync() {
+            if (batch > 0) return;
+            Editable e = getEditable();
+            if (e == null) return;
+            String now = e.toString();
+            if (now.equals(shown)) return;
+            int same = 0, max = Math.min(now.length(), shown.length());
+            while (same < max && now.charAt(same) == shown.charAt(same)) same++;
+            // Never half a character outside the Basic Multilingual Plane (emoji).
+            if (same > 0 && Character.isHighSurrogate(now.charAt(same - 1))) same--;
+            int gone = shown.codePointCount(same, shown.length());
+            if (gone > 0) nativeIme(DELETE, "", gone, 0);
+            String typed = now.substring(same);
+            if (!typed.isEmpty()) nativeIme(COMMIT, typed, 0, 0);
+            shown = now;
+        }
+
+        @Override
+        public boolean beginBatchEdit() {
+            batch++;
+            return super.beginBatchEdit();
+        }
+
+        @Override
+        public boolean endBatchEdit() {
+            boolean more = super.endBatchEdit();
+            batch = Math.max(0, batch - 1);
+            sync();
+            return more;
         }
 
         @Override
         public boolean commitText(CharSequence text, int newCursorPosition) {
-            nativeIme(COMMIT, text.toString(), 0, 0);
-            return super.commitText(text, newCursorPosition);
+            boolean ok = super.commitText(text, newCursorPosition);
+            sync();
+            return ok;
         }
 
         @Override
         public boolean setComposingText(CharSequence text, int newCursorPosition) {
-            nativeIme(COMPOSE, text.toString(), 0, 0);
-            return super.setComposingText(text, newCursorPosition);
+            boolean ok = super.setComposingText(text, newCursorPosition);
+            sync();
+            return ok;
         }
 
-        /** The word being composed is kept as it is. */
         @Override
         public boolean finishComposingText() {
-            Editable e = getEditable();
-            int start = getComposingSpanStart(e), end = getComposingSpanEnd(e);
-            if (start >= 0 && end >= 0 && start != end) {
-                nativeIme(COMMIT, e.subSequence(Math.min(start, end), Math.max(start, end)).toString(), 0, 0);
-            }
-            return super.finishComposingText();
+            boolean ok = super.finishComposingText();
+            sync();
+            return ok;
         }
 
-        /** Text already typed becomes the word being composed again (Telex adding a tone). */
         @Override
         public boolean setComposingRegion(int start, int end) {
-            Editable e = getEditable();
-            int a = Math.max(0, Math.min(start, end)), b = Math.min(e.length(), Math.max(start, end));
-            int cursor = Selection.getSelectionEnd(e);
-            if (a < b && cursor >= 0) {
-                nativeIme(DELETE, "", Math.max(0, cursor - a), Math.max(0, b - cursor));
-                nativeIme(COMPOSE, e.subSequence(a, b).toString(), 0, 0);
-            }
-            return super.setComposingRegion(start, end);
+            boolean ok = super.setComposingRegion(start, end);
+            sync();
+            return ok;
         }
 
         @Override
         public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-            nativeIme(DELETE, "", beforeLength, afterLength);
-            return super.deleteSurroundingText(beforeLength, afterLength);
+            boolean ok = super.deleteSurroundingText(beforeLength, afterLength);
+            sync();
+            return ok;
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+            boolean ok = super.deleteSurroundingTextInCodePoints(beforeLength, afterLength);
+            sync();
+            return ok;
+        }
+
+        @Override
+        public boolean replaceText(int start, int end, CharSequence text, int newCursorPosition, android.view.inputmethod.TextAttribute textAttribute) {
+            boolean ok = super.replaceText(start, end, text, newCursorPosition, textAttribute);
+            sync();
+            return ok;
+        }
+
+        @Override
+        public boolean commitCompletion(android.view.inputmethod.CompletionInfo text) {
+            boolean ok = super.commitCompletion(text);
+            sync();
+            return ok;
         }
 
         /** The keyboard's Search (or Enter) key. */
         @Override
         public boolean performEditorAction(int actionCode) {
+            sync();
             nativeIme(ENTER, "", 0, 0);
+            view.forget();
             return true;
         }
 
         /**
          * Key presses (Backspace, and letters from keyboards that send them) go to the
-         * Rust side as they did; the copy here follows, for what the keyboard reads back.
+         * Rust side as they did; the copy here follows, for what the keyboard reads back,
+         * and counts as given to the field already.
          */
         @Override
         public boolean sendKeyEvent(KeyEvent event) {
@@ -133,6 +227,7 @@ final class KeyboardView extends View {
                     } else if (event.getUnicodeChar() != 0) {
                         e.replace(a, b, String.valueOf((char) event.getUnicodeChar()));
                     }
+                    shown = e.toString();
                 }
             }
             return super.sendKeyEvent(event);
