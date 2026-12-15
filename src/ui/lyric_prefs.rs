@@ -29,6 +29,12 @@ pub struct Prefs {
     pub look: Option<String>,
 }
 
+/// Lyrics are translated into the app's language until another is picked: Vietnamese
+/// for an app in Vietnamese (its lyrics code, "vi" for "vi-VN"), else English.
+fn default_target(app: &str) -> String {
+    crate::i18n::LANGUAGES.iter().find(|l| l.locale == app).map_or("en", |l| l.lyrics).to_owned()
+}
+
 /// The range and step of the lyrics text size setting.
 pub const TEXT_SCALE: (f32, f32, f32) = (0.6, 1.8, 0.1);
 /// … and of the translation size setting.
@@ -68,7 +74,7 @@ impl Prefs {
         let num = |k: &str| get(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         Self {
             order,
-            target: get("lyric_lang").filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into()),
+            target: get("lyric_lang").filter(|l| !l.is_empty()).unwrap_or_else(|| default_target(&crate::i18n::current())),
             global_offset: num("lyric_offset"),
             word_trim: num("lyric_trim_word"),
             line_trim: num("lyric_trim_line"),
@@ -378,5 +384,16 @@ mod tests {
         }
         let pos = 10.0 + 599.0 * dt * 2.0;
         assert!((pos - shown).abs() < 0.005, "{}", pos - shown);
+    }
+
+    /// With nothing picked, lyrics translate into the app's language.
+    #[test]
+    fn lyrics_translate_into_the_apps_language_by_default() {
+        assert_eq!(super::default_target("vi-VN"), "vi");
+        assert_eq!(super::default_target("en-US"), "en");
+        assert_eq!(super::default_target("zh-TW"), "zh-TW");
+        assert_eq!(super::default_target("pt-PT"), "pt-PT");
+        assert_eq!(super::default_target("pt-BR"), "pt");
+        assert_eq!(super::default_target("xx-YY"), "en");
     }
 }

@@ -62,21 +62,21 @@ settings-smart-shuffle = Phát ngẫu nhiên thông minh
 settings-smart-shuffle-desc = Khi phát ngẫu nhiên, bài giống bài đang phát được xen vào, một sau mỗi ba bài. Chúng biến mất khi tắt phát ngẫu nhiên.
 settings-gapless-playback = Phát liền mạch
 settings-gapless-playback-desc = Phát các bài liên tiếp không ngắt quãng, cho album và bản live chạy liền nhau.
-settings-crossfade-songs = Bài hát xen kẽ
-settings-crossfade-songs-desc = Trộn phần cuối của mỗi bài hát vào phần đầu của bài tiếp theo.
-settings-crossfade-length = Độ dài chéo
-settings-crossfade-when-skipping = Crossfade khi bỏ qua
-settings-crossfade-when-skipping-desc = Cũng mờ dần sang bài hát tiếp theo khi bạn bỏ qua bài hát tiếp theo. Quay lại hoặc chọn bài vẫn chuyển ngay.
+settings-crossfade-songs = Chuyển bài mượt
+settings-crossfade-songs-desc = Hòa phần cuối mỗi bài vào phần đầu bài tiếp theo.
+settings-crossfade-length = Thời gian chuyển bài
+settings-crossfade-when-skipping = Chuyển mượt cả khi bỏ qua bài
+settings-crossfade-when-skipping-desc = Cũng chuyển mượt sang bài tiếp theo khi bạn bấm bỏ qua. Quay lại hoặc chọn bài khác vẫn chuyển ngay.
 settings-skip-silence = Bỏ qua khoảng lặng cuối bài
 settings-skip-silence-desc = Khi bài hát im lặng vài giây ở nửa sau, chuyển sang bài tiếp theo. Bỏ qua đoạn kết im lặng dài và các track ẩn phía sau.
 settings-keep-screen-on = Giữ màn hình bật khi phát nhạc
 settings-keep-screen-on-desc = Khi đang phát bài hát, ứng dụng sẽ yêu cầu hệ thống giữ màn hình bật như khi xem video nhạc. Dù thế nào, nhạc vẫn yêu cầu máy tính không chuyển sang chế độ ngủ.
-settings-hide-explicit-songs = Ẩn bài hát tục tĩu
-settings-hide-explicit-songs-desc = Loại bỏ các bài hát được đánh dấu E khỏi danh sách, tìm kiếm, hàng đợi và tự động phát. Những người đã chơi xong.
+settings-hide-explicit-songs = Ẩn bài hát có nội dung nhạy cảm
+settings-hide-explicit-songs-desc = Loại các bài có nhãn E khỏi danh sách, tìm kiếm, hàng đợi và tự động phát. Bài đang phát sẽ phát hết.
 settings-show-podcasts = Hiển thị podcast
 settings-show-podcasts-desc = Các chương trình và tập podcast: bộ lọc Podcast trên Trang chủ, trong kết quả tìm kiếm và những podcast bạn đã lưu trong thư viện của mình.
 settings-show-comments = Hiển thị bình luận
-settings-show-comments-desc = Một tab Nhận xét đang phát, bên cạnh Tiếp theo và Lời bài hát: những gì mọi người nói về bài hát, Top hoặc Mới nhất, cùng với các câu trả lời. Đăng nhập, bạn có thể bình luận, trả lời và thích.
+settings-show-comments-desc = Thêm tab Bình luận trong màn hình đang phát, cạnh Tiếp theo và Lời bài hát: mọi người nói gì về bài hát, xếp theo Hàng đầu hoặc Mới nhất, kèm trả lời. Khi đã đăng nhập, bạn cũng có thể bình luận, trả lời và thích.
 settings-use-youtubes-restricted-mode = Sử dụng Chế độ hạn chế của YouTube
 settings-use-youtubes-restricted-mode-desc = Nghiêm ngặt hơn: YouTube cũng loại bỏ bất kỳ nội dung nào khác mà nó cho là người lớn, không chỉ những bài hát tục tĩu. Áp dụng cho các trang được tải từ bây giờ trở đi.
 
@@ -87,7 +87,7 @@ settings-ratings-player-button = Nút Không thích trong trình phát
 settings-ratings-player-button-desc = Hiển thị nút không thích bên cạnh trái tim.
 settings-ratings-list-icons = Biểu tượng xếp hạng trong danh sách bài hát
 settings-ratings-list-icons-desc = Hiển thị xếp hạng bên cạnh thời lượng. Di chuột qua một bài hát chưa được xếp hạng để hiển thị nút Thích.
-settings-ratings-dim-disliked = Dim những bài hát không thích
+settings-ratings-dim-disliked = Làm mờ bài hát không thích
 settings-ratings-dim-disliked-desc = Hiển thị các bài hát không thích ở chế độ tắt tiếng trong danh sách bài hát.
 settings-ratings-skip-disliked = Không thích chuyển sang bài hát tiếp theo
 settings-ratings-skip-disliked-desc = Nâng cao sau khi YouTube Music xác nhận việc không thích. Khách trong Listen cùng nhau theo dõi quá trình phát của chủ nhà.
@@ -135,7 +135,7 @@ settings-headphone-crossfeed-desc = Hãy để mỗi tai nghe được một ch�
 settings-mono-audio = Âm thanh đơn âm
 settings-mono-audio-desc = Phát cả hai kênh ở mỗi tai: cho một bên tai nghe hoặc nghe ở một tai.
 settings-balance = Số dư
-settings-balance-desc = Di chuyển âm thanh về phía tai trái hoặc tai phải. Nhìn chung, nó vẫn ồn ào: phía nó di chuyển tới sẽ to hơn trong khi phía bên kia yên tĩnh hơn.
+settings-balance-desc = Dời âm thanh về phía tai trái hoặc tai phải. Tổng âm lượng không đổi: bên được dời tới to hơn, bên kia nhỏ đi.
 settings-centre = Trung tâm
 
 ## Equalizer
@@ -347,21 +347,21 @@ settings-app-icon-warp = Warp
 
 settings-stream-deck = Stream Deck
 settings-stream-deck-desc = Cho phép plugin Stream Deck trên máy tính này điều khiển quá trình phát lại.
-settings-lastfm-connected = Ghi lại những gì bạn chơi vào hồ sơ của { $name }.
+settings-lastfm-connected = Ghi lại những gì bạn nghe vào hồ sơ của { $name }.
 settings-lastfm-allow = Cho phép ytm-rs trên trang Last.fm đã mở trong trình duyệt của bạn.
 # After "Last.fm: ", when signing in wasn't allowed on that page in time.
 settings-lastfm-not-allowed = Last.fm chưa được cấp phép kịp thời
-settings-lastfm-desc = Ghi nhanh nội dung bạn chơi vào hồ sơ Last.fm của bạn.
+settings-lastfm-desc = Ghi lại những gì bạn nghe vào hồ sơ Last.fm của bạn.
 # When this copy of ytm-rs was built without a Last.fm API key, as builds from source are.
 settings-lastfm-unavailable = Last.fm không khả dụng trong bản dựng ytm-rs này.
 # A notice when Last.fm no longer accepts the saved sign-in, for example after an update.
 settings-lastfm-signed-out = Last.fm đã đăng xuất bạn. Hãy kết nối lại trong Cài đặt để tiếp tục scrobble.
 settings-disconnect = Ngắt kết nối
 settings-connect = Kết nối
-settings-listenbrainz-connected = Gửi những gì bạn chơi tới hồ sơ của { $name }.
+settings-listenbrainz-connected = Gửi những gì bạn nghe tới hồ sơ của { $name }.
 # When connected to a server other than listenbrainz.org. { $server } is its host name, such as "music.example.com".
 settings-listenbrainz-connected-server = Đang gửi nội dung bạn phát tới hồ sơ của { $name } trên { $server }.
-settings-listenbrainz-desc = Gửi nội dung bạn chơi tới hồ sơ ListenBrainz của bạn.
+settings-listenbrainz-desc = Gửi những gì bạn nghe tới hồ sơ ListenBrainz của bạn.
 settings-user-token = Mã thông báo của người dùng
 settings-listenbrainz-token-hint = Dán mã thông báo người dùng ListenBrainz của bạn
 settings-listenbrainz-token-link = Nhận mã thông báo của bạn trên listenbrainz.org
@@ -592,3 +592,27 @@ settings-about-fonts-credit = Inter, DM Sans, Google Sans Flex, Figtree, Instrum
 # { $shown } is { $count } written with its thousands separators.
 settings-downloads-and-counting = { $shown } lượt tải xuống tính đến nay
 settings-counting-downloads = Đang đếm số lượt tải xuống…
+settings-sign-in-with-cookies = Đăng nhập bằng cookie
+settings-sign-in-with-cookies-desc = Dán header Cookie của music.youtube.com từ trình duyệt.
+settings-paste-cookies = Dán cookie
+settings-open-in-browser = Mở trong trình duyệt
+settings-cookie-instructions = Đăng nhập music.youtube.com trong cửa sổ ẩn danh rồi mở công cụ nhà phát triển (F12, hoặc ⌥⌘I trên Mac). Trong tab Network, tải lại trang, bấm vào một yêu cầu bất kỳ và sao chép header Cookie của nó. Sau đó đóng cửa sổ ẩn danh mà không đăng xuất, để trình duyệt thôi dùng phiên đăng nhập đó.
+settings-cookie-hint = Header Cookie (SAPISID=…; SID=…)
+settings-sign-in = Đăng nhập
+settings-shuffle-unplayed-albums = Chỉ trộn các bài chưa phát trong album
+settings-shuffle-unplayed-albums-desc = Khi bạn bật trộn bài giữa chừng một album, chỉ những bài chưa phát trong hàng đợi này mới được trộn để phát tiếp.
+settings-crossfade-style = Kiểu chuyển bài
+settings-crossfade-style-desc = Hòa đều tay, vào và ra nhẹ nhàng, hoặc đổi tiếng bass ở khoảng giữa.
+settings-crossfade-linear = Đều
+settings-crossfade-smooth = Mượt
+settings-crossfade-bass-swap = Đổi bass
+settings-volume-step = Bước âm lượng
+settings-volume-step-desc = Mỗi nấc con lăn chuột, hoặc nút Tăng / Giảm âm lượng, đổi âm lượng bao nhiêu.
+settings-mini-pill-opacity = Độ đậm của thanh nhỏ
+settings-mini-pill-opacity-desc = Nền của thanh nhỏ, và của thẻ khi không có ảnh bìa, đậm đến mức nào. Chữ, ảnh bìa và các nút vẫn giữ nguyên.
+settings-sharing = Chia sẻ
+settings-youtube-links = Sao chép thành liên kết YouTube
+settings-youtube-links-desc = Liên kết được sao chép và chia sẻ trỏ tới youtube.com thay vì music.youtube.com.
+settings-shortcut-like = Thích bài đang phát, hoặc bỏ thích
+settings-shortcut-open-settings = Mở Cài đặt
+settings-other-keyboard-shortcuts = Các phím tắt khác trong ứng dụng

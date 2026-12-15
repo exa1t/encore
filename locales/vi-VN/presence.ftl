@@ -42,3 +42,4 @@ discord-preview-paused = Thẻ bị ẩn khi tạm dừng. Bật Hiển thị kh
 discord-preview-buttons = Chỉ những người khác mới nhìn thấy các nút.
 discord-listening-to = Đang nghe { $name }
 discord-listen-on-youtube = Nghe trên YouTube Music
+discord-status-both-desc = Hiện cả hai dòng dưới tên bạn thành “Dòng 1 - Dòng 2”. Dòng đầu của thẻ hồ sơ cũng hiện cả hai.
