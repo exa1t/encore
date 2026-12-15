@@ -2207,6 +2207,13 @@ impl eframe::App for App {
         // once it's most of the way up, so are the player bar and what opens over it.
         theme::set_file_theme(&ctx, self.file_theme());
         let light = self.light_pages(&ctx) && !self.fullscreen;
+        // The start screen next time follows the app's mode, not only the phone's.
+        #[cfg(target_os = "android")]
+        crate::platform::night_mode(match (theme::file_light(), self.appearance) {
+            (Some(light), _) => Some(light),
+            (None, theme::Appearance::System) => None,
+            (None, a) => Some(a == theme::Appearance::Light),
+        });
         let bar_light = light && np < 0.5;
         theme::set_mode(&ctx, light);
         // The mini player, or nothing but the background while the window changes size.

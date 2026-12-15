@@ -67,6 +67,8 @@ public class MainActivity extends NativeActivity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
         edgeToEdge();
+        splashExit();
+        lightBars(!phoneNight());
         // Invisible: what the on-screen keyboard types into (see KeyboardView).
         keyboardView = new KeyboardView(this);
         addContentView(keyboardView, new ViewGroup.LayoutParams(1, 1));
@@ -151,6 +153,65 @@ public class MainActivity extends NativeActivity {
         MediaService.shutdown();
         android.os.Process.killProcess(android.os.Process.myPid());
         super.onDestroy();
+    }
+
+    /**
+     * Android 12 on: when the start screen goes, the logo grows and fades as the app
+     * shows through, rather than cut away.
+     */
+    private void splashExit() {
+        if (Build.VERSION.SDK_INT < 31) return;
+        getSplashScreen().setOnExitAnimationListener(splash -> {
+            View icon = splash.getIconView();
+            if (icon != null) icon.animate().scaleX(1.35f).scaleY(1.35f).setDuration(320).start();
+            splash.animate().alpha(0f).setDuration(320).withEndAction(splash::remove).start();
+        });
+    }
+
+    /**
+     * The app's light or dark mode (UiModeManager's MODE_NIGHT_AUTO, _NO or _YES), from the
+     * Rust side when it changes. Android 12 on keeps it for this app, so the start screen
+     * next time is the app's mode, not only the phone's.
+     */
+    public void nightMode(final int mode) {
+        runOnUiThread(() -> {
+            appMode = mode;
+            if (Build.VERSION.SDK_INT >= 31) {
+                android.app.UiModeManager ui = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
+                if (ui != null) ui.setApplicationNightMode(mode);
+            }
+            lightBars(mode == 0 ? !phoneNight() : mode == 1);
+        });
+    }
+
+    /** UiModeManager's mode the app last asked for: 0 (the phone's), 1 light, 2 dark. */
+    private int appMode = 0;
+
+    private boolean phoneNight() {
+        return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (appMode == 0) lightBars(!phoneNight());
+    }
+
+    /** Dark status and gesture bar icons over light pages, light ones over dark. */
+    private void lightBars(boolean light) {
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            int both = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) c.setSystemBarsAppearance(light ? both : 0, both);
+        } else {
+            View d = w.getDecorView();
+            int both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int flags = d.getSystemUiVisibility() & ~both;
+            d.setSystemUiVisibility(light ? flags | both : flags);
+        }
     }
 
     /** The on-screen keyboard, for a text field with focus (from the Rust side, each change). */

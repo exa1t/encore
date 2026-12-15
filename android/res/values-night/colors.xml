@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- theme.rs's BG. -->
+    <color name="app_bg">#0C0A0E</color>
+</resources>

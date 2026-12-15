@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The start screen's logo, drawn in: the red disc pops in, the repeat arrow sweeps round
+     to its tip, then the play button lands in the middle (0.8 s). Same shapes as
+     ic_logo_splash.xml. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="108dp" android:height="108dp"
+            android:viewportWidth="108" android:viewportHeight="108">
+            <group android:name="disc" android:pivotX="54" android:pivotY="54" android:scaleX="0" android:scaleY="0">
+                <path android:fillColor="#D7262E" android:pathData="M54,18 a36,36 0 1,0 0.01,0 z" />
+            </group>
+            <path android:name="arc" android:strokeColor="#FFFFFF" android:strokeWidth="6"
+                android:strokeLineCap="round" android:trimPathEnd="0"
+                android:pathData="M54,30 a24,24 0 1,1 -21.2,12.8" />
+            <path android:name="tip" android:fillColor="#FFFFFF" android:fillAlpha="0"
+                android:pathData="M35.6,37.5 L38.5,48.5 L25.3,41.5 z" />
+            <group android:name="play" android:pivotX="53" android:pivotY="54" android:scaleX="0" android:scaleY="0">
+                <path android:fillColor="#FFFFFF" android:pathData="M47.6,42.8 v22.4 l17.6,-11.2 z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="disc">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1"
+                    android:duration="350" android:interpolator="@android:interpolator/overshoot" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1"
+                    android:duration="350" android:interpolator="@android:interpolator/overshoot" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="arc">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1"
+                android:startOffset="200" android:duration="420"
+                android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <target android:name="tip">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1"
+                android:startOffset="560" android:duration="100" />
+        </aapt:attr>
+    </target>
+    <target android:name="play">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1"
+                    android:startOffset="480" android:duration="320" android:interpolator="@android:interpolator/overshoot" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1"
+                    android:startOffset="480" android:duration="320" android:interpolator="@android:interpolator/overshoot" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

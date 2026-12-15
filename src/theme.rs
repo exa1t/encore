@@ -604,7 +604,18 @@ fn variant_number(a: &dyn dbus::arg::RefArg) -> Option<u64> {
     a.as_u64().or_else(|| a.as_iter()?.next().and_then(variant_number))
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+/// The phone's dark theme, as its configuration says (kept current as it changes).
+#[cfg(target_os = "android")]
+fn system_light() -> Option<bool> {
+    use android_activity::ndk::configuration::UiModeNight;
+    match crate::platform::app()?.config().ui_mode_night() {
+        UiModeNight::Yes => Some(false),
+        UiModeNight::No => Some(true),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
 fn system_light() -> Option<bool> {
     None
 }

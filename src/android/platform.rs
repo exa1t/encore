@@ -254,14 +254,55 @@ pub fn take_typed(ctx: &egui::Context) -> Vec<egui::Event> {
 }
 
 /// The keyboard follows the text field with focus: shown when one takes it (or is tapped
-/// again, after the keyboard was put away), hidden when none has it.
+/// again, after the keyboard was put away), hidden once none has had it for a moment.
+/// Focus can drop for a frame as a field takes it or its suggestions open; hiding then
+/// and showing again had some keyboards (Laban Key) close and ignore the show.
 pub fn keyboard(want: bool, tapped: bool) {
-    static SHOWN: AtomicBool = AtomicBool::new(false);
-    if SHOWN.swap(want, Ordering::Relaxed) == want && !(want && tapped) {
+    const HIDE_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+    static STATE: Mutex<(bool, Option<std::time::Instant>)> = Mutex::new((false, None));
+    let mut state = STATE.lock().unwrap();
+    let (shown, unwanted_since) = &mut *state;
+    let call = if want {
+        *unwanted_since = None;
+        (!*shown || tapped).then_some(true)
+    } else if *shown {
+        let since = *unwanted_since.get_or_insert_with(std::time::Instant::now);
+        if since.elapsed() >= HIDE_AFTER {
+            *unwanted_since = None;
+            Some(false)
+        } else {
+            // Not yet: look again in a moment, with nothing else to draw a frame.
+            if let Some(ctx) = CTX.get() {
+                ctx.request_repaint_after(HIDE_AFTER);
+            }
+            None
+        }
+    } else {
+        None
+    };
+    let Some(show) = call else { return };
+    *shown = show;
+    drop(state);
+    if let Err(e) = with_activity(|env, activity| env.call_method(activity, "keyboard", "(Z)V", &[JValue::Bool(show.into())]).map(drop)) {
+        log::warn!("couldn't {} the keyboard: {e:#}", if show { "show" } else { "hide" });
+    }
+}
+
+/// The app's light or dark mode for Android (`None`: the phone's), so the start screen
+/// matches it. Told only when it changes; Android 12 on keeps it for the next start.
+pub fn night_mode(light: Option<bool>) {
+    static TOLD: AtomicI32 = AtomicI32::new(-1);
+    // UiModeManager's MODE_NIGHT_AUTO, _NO and _YES.
+    let mode = match light {
+        None => 0,
+        Some(true) => 1,
+        Some(false) => 2,
+    };
+    if TOLD.swap(mode, Ordering::Relaxed) == mode {
         return;
     }
-    if let Err(e) = with_activity(|env, activity| env.call_method(activity, "keyboard", "(Z)V", &[JValue::Bool(want.into())]).map(drop)) {
-        log::warn!("couldn't {} the keyboard: {e:#}", if want { "show" } else { "hide" });
+    if let Err(e) = with_activity(|env, activity| env.call_method(activity, "nightMode", "(I)V", &[JValue::Int(mode)]).map(drop)) {
+        log::warn!("couldn't set the night mode: {e:#}");
     }
 }
 

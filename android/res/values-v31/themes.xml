@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Android 12 on: its start screen, dark with the logo in the middle. -->
+    <!-- Android 12 on: its start screen, the logo drawn in on the app's background
+         (light, or dark in night mode). -->
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/app_bg</item>
         <item name="android:colorBackground">@color/app_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowSplashScreenBackground">@color/app_bg</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_logo_splash</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_logo_splash_anim</item>
+        <item name="android:windowSplashScreenAnimationDuration">800</item>
     </style>
 </resources>

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The app's own background: what shows before its first frame, not a grey flash. -->
-    <color name="app_bg">#121212</color>
+    <!-- The app's own page background (theme.rs's BG_LIGHT; dark in values-night): what
+         shows before its first frame and behind the start screen's logo, so the app comes
+         in on the same color. -->
+    <color name="app_bg">#F6F4F8</color>
     <color name="icon_bg">#D7262E</color>
 </resources>
