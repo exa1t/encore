@@ -115,6 +115,9 @@ jni = "0.21"
 android_logger = "0.15"
 # Chromecast's control channel (chromecast.rs), as native-tls is OpenSSL here.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Android's emoji font is color layers only (COLRv1), with no outlines to draw in one
+# color: epaint draws it in color (theme.rs adds the font).
+epaint = { version = "0.37", features = ["color_fonts"] }
 
 [target.'cfg(windows)'.dependencies]
 # Windows Credential Manager, for the Google and Spotify sign-ins.

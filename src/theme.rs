@@ -1528,6 +1528,9 @@ fn android_candidates() -> Vec<(&'static str, u32)> {
         ("/system/fonts/NotoSansEthiopic-VF.ttf", 0),
         ("/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf", 0),
         ("/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf", 0),
+        // Emoji in color (COLRv1, drawn by epaint's color_fonts), then the flags.
+        ("/system/fonts/NotoColorEmoji.ttf", 0),
+        ("/system/fonts/NotoColorEmojiFlags.ttf", 0),
     ]
 }
 
