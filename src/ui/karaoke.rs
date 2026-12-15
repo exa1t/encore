@@ -1208,6 +1208,8 @@ pub struct View {
     /// A line's copy menu was open last frame, and the frame before: the view holds still
     /// under it, then goes back to the current line.
     menu_open: bool,
+    /// The lyrics clock when a line's menu was opened, for "This line is now".
+    pressed_at: f64,
     menu_held: bool,
     deco_born: HashMap<u64, f64>,
     glow: Glow,
@@ -1307,7 +1309,7 @@ pub struct Out {
     pub user_scrolling: bool,
     /// The line being sung's block height, for a one-line mini viewport.
     pub active_h: f32,
-    /// Something was copied from a line's right-click menu.
+    /// Something was picked from a line's right-click (long-press) menu.
     pub copied: Option<Copied>,
 }
 
@@ -1315,11 +1317,16 @@ pub struct Out {
 pub enum Copied {
     Line,
     Lyrics,
+    /// "This line is now": seconds to add to this song's lyrics offset, so the line
+    /// starts where the song was when it was pressed.
+    Retime(f64),
 }
 
-/// A lyric line's right-click menu: copy the line, or all the lyrics, as plain text
-/// without times. A translation or romanization under the line isn't copied.
-pub fn copy_menu(resp: &egui::Response, lyrics: &Lyrics, li: usize) -> Option<Copied> {
+/// A lyric line's right-click (long-press) menu: copy the line, or all the lyrics, as
+/// plain text without times. A translation or romanization under the line isn't copied.
+/// With `pressed_at`, the lyrics clock when the menu was opened, synced lyrics also offer
+/// "This line is now", which moves the song's timing so the line starts there.
+pub fn copy_menu(resp: &egui::Response, lyrics: &Lyrics, li: usize, pressed_at: Option<f64>) -> Option<Copied> {
     let mut copied = None;
     super::widgets::context_popup(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         super::widgets::menu_body(ui, crate::preset::active().app.menu_look.min_px);
@@ -1333,6 +1340,12 @@ pub fn copy_menu(resp: &egui::Response, lyrics: &Lyrics, li: usize) -> Option<Co
         if super::widgets::menu_action(ui, Some(theme::icon::COPY), crate::tr!("player-copy-lyrics")) {
             ui.ctx().copy_text(crate::lyrics::copy_text(lyrics));
             copied = Some(Copied::Lyrics);
+        }
+        let line = lyrics.lines.get(li).filter(|l| !l.instrumental && lyrics.sync != Sync::None);
+        if let (Some(line), Some(at)) = (line, pressed_at)
+            && super::widgets::menu_action(ui, Some(theme::icon::HISTORY), crate::tr!("player-line-is-now"))
+        {
+            copied = Some(Copied::Retime(at - line.start as f64 / 1000.0));
         }
     });
     copied
@@ -2079,7 +2092,11 @@ impl View {
                     seek = Some(f.lyrics.lines[li].start as f64 / 1000.0);
                 }
                 if f.copy_menu {
-                    copied = copy_menu(&resp, f.lyrics, li).or(copied);
+                    // Where the song was when the line was pressed, not when the menu's row is tapped.
+                    if resp.secondary_clicked() {
+                        self.pressed_at = f.t;
+                    }
+                    copied = copy_menu(&resp, f.lyrics, li, Some(self.pressed_at)).or(copied);
                     menu_open |= egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
                 }
                 if resp.hovered() {
@@ -4018,6 +4035,10 @@ mod tests {
         assert_eq!(copied, Some(Copied::Lyrics));
         let all = (0..30).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
         assert_eq!(text.as_deref(), Some(all.as_str()));
+        // The third row, This line is now: the line moves to where the song was (0.5 s).
+        press(&mut view, at, PointerButton::Secondary);
+        let (_, copied, _) = press(&mut view, at + vec2(40.0, 88.0), PointerButton::Primary);
+        assert_eq!(copied, Some(Copied::Retime(0.5 - s)));
     }
 
     /// The app's fonts in a headless egui, for the pictures below.

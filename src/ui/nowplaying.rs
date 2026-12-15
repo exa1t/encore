@@ -2252,6 +2252,12 @@ fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now
     let mut view = std::mem::take(&mut app.lyric_view);
     let out = if karaoke::dev_off("view") { karaoke::Out { seek: None, animating: true, user_scrolling: false, active_h: 0.0, copied: None } } else { view.show(ui, frame) };
     app.lyric_view = view;
+    if let Some(karaoke::Copied::Retime(by)) = out.copied {
+        let off = app.lyric_prefs.song_offset(id, lyrics.provider);
+        app.lyric_prefs.set_song_offset(id, lyrics.provider, off + by as f32);
+        let now = app.lyric_prefs.song_offset(id, lyrics.provider);
+        app.toast(crate::tr!("player-line-synced", offset = format!("{now:+.1}").replace("+0.0", "0.0")));
+    }
     copied_toast(app, out.copied);
     if let Some(s) = out.seek {
         // The line's time on the player's clock: `t` above, the other way round.
@@ -2342,7 +2348,7 @@ fn plain_lyrics(app: &mut App, ui: &mut Ui, rect: Rect, lyrics: &Lyrics) {
             } else {
                 ui.add(egui::Label::new(egui::RichText::new(&l.text).font(font).color(color)).sense(Sense::CLICK))
             };
-            copied = karaoke::copy_menu(&resp, lyrics, i).or(copied);
+            copied = karaoke::copy_menu(&resp, lyrics, i, None).or(copied);
             ui.add_space(size * 0.25);
         }
         if let Some(c) = &lyrics.unison {
@@ -2358,6 +2364,7 @@ fn copied_toast(app: &mut App, copied: Option<karaoke::Copied>) {
     match copied {
         Some(karaoke::Copied::Line) => app.toast(crate::tr!("player-lyric-line-copied")),
         Some(karaoke::Copied::Lyrics) => app.toast(crate::tr!("player-lyrics-copied")),
+        Some(karaoke::Copied::Retime(_)) => {}
         None => {}
     }
 }
