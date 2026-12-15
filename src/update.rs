@@ -60,9 +60,23 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
+#[cfg(not(target_os = "android"))]
 const ALL_RELEASES: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/releases";
+#[cfg(not(target_os = "android"))]
 const BY_TAG: &str = "https://api.github.com/repos/grapedjuice/ytm-rs/releases/tags/v";
+#[cfg(not(target_os = "android"))]
 pub const RELEASES: &str = "https://github.com/grapedjuice/ytm-rs/releases";
+// The Android app is Encore, released from its own fork, with its own versions
+// (`YTM_VERSION`, set by android/build.sh from the manifest's versionName).
+#[cfg(target_os = "android")]
+const ALL_RELEASES: &str = "https://api.github.com/repos/exa1t/encore/releases";
+#[cfg(target_os = "android")]
+const BY_TAG: &str = "https://api.github.com/repos/exa1t/encore/releases/tags/v";
+#[cfg(target_os = "android")]
+pub const RELEASES: &str = "https://github.com/exa1t/encore/releases";
+
+/// The app's name with a version, in the update dialog.
+pub const APP_NAME: &str = if cfg!(target_os = "android") { "Encore" } else { "ytm-rs" };
 
 /// The first argument of the staged helper (see [`apply_main`]).
 const APPLY_FLAG: &str = "--apply-update";
@@ -219,13 +233,22 @@ fn in_flatpak(info: &Path, pretend: bool) -> bool {
 /// Whether a package manager owns this copy (the .deb, the Arch package, the .rpm or a
 /// Flatpak), or it's an AppImage with no file to replace: it only says a new version is out.
 pub fn packaged() -> bool {
-    flatpak() || deb() || pacman() || rpm() || (appimage() && appimage_file().is_none())
+    android() || flatpak() || deb() || pacman() || rpm() || (appimage() && appimage_file().is_none())
+}
+
+/// The Android app (Encore) is installed from an .apk someone downloads, and can't
+/// replace itself: like the .deb, it only says a new version is out, and links to the
+/// release.
+pub fn android() -> bool {
+    cfg!(target_os = "android")
 }
 
 /// What to do with the new version, for a copy a package manager owns. A Flatpak
 /// comes first: one made from the .deb or the Arch package keeps its marker.
 pub fn package_step() -> &'static str {
-    if flatpak() {
+    if android() {
+        crate::tr!("window-package-apk")
+    } else if flatpak() {
         crate::tr!("window-package-flatpak")
     } else if pacman() {
         crate::tr!("window-package-instructions")
@@ -482,7 +505,8 @@ fn spawn(cmd: &mut Command) -> bool {
 pub fn newer(a: &str, b: &str) -> bool {
     let nums = |s: &str| s.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
     let base = |s: &str| match nums(s).as_slice() {
-        [2, 0, rest @ ..] => [0, 3, 4].iter().chain(rest).copied().collect(),
+        // Not for Encore, whose own versions will reach 2.0.
+        [2, 0, rest @ ..] if !android() => [0, 3, 4].iter().chain(rest).copied().collect(),
         n => n.to_vec(),
     };
     let parse = |v: &str| {
@@ -691,9 +715,9 @@ impl Updater {
             return Ok(State::UpToDate);
         }
         let version = tag.trim_start_matches('v').to_owned();
-        // A Flatpak downloads nothing, so it doesn't wait for an asset (and there's none
+        // A Flatpak or the Android app downloads nothing, so it doesn't wait for an asset (and there's none
         // for every architecture it may run on): the link is to the release's page.
-        if flatpak() {
+        if flatpak() || android() {
             log::info!("update: {version} is out");
             return Ok(State::Available { url: format!("{RELEASES}/tag/{tag}"), version });
         }

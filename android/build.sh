@@ -25,6 +25,11 @@ if [[ -n "${FAST:-}" ]]; then
   export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 fi
 
+# The app's version is Encore's (the manifest's versionName), for its update check and
+# Settings, not ytm-rs's from Cargo.toml.
+YTM_VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)"
+export YTM_VERSION
+
 # 1. The app itself, as libytm_rs.so for each ABI.
 for t in "${TARGETS[@]}"; do
   # Parallel jobs past a few make rustc fail at random on some Windows machines.
