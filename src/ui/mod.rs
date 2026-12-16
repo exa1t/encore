@@ -2332,9 +2332,12 @@ impl eframe::App for App {
                 f
             };
             // On a phone the tabs go under the player bar, along the screen's bottom.
-            if phone(&ctx) {
+            if phone(&ctx) || cfg!(target_os = "android") {
                 // Panels go by the whole window: the status bar's and the gesture bar's strips
-                // are kept clear by two of their own, in the bars' colour.
+                // are kept clear by two of their own, in the bars' colour. On Android held
+                // sideways too, where the wide layout shows (the status bar ran over its top
+                // row), with the sides' strips: the navigation bar and a camera's cutout go
+                // there then.
                 let (full, safe) = (ctx.viewport_rect(), ctx.content_rect());
                 let fill = shell::bar_fill(shell::flat_bar_color(self), look, 1.0);
                 if safe.top() > full.top() {
@@ -2344,6 +2347,14 @@ impl eframe::App for App {
                 if safe.bottom() < full.bottom() {
                     egui::Panel::bottom("safe-bottom").resizable(false).exact_size(full.bottom() - safe.bottom())
                         .frame(egui::Frame::new().fill(fill)).show_separator_line(false).show(ui, |_| {});
+                }
+                if safe.left() > full.left() {
+                    egui::Panel::left("safe-left").resizable(false).exact_size(safe.left() - full.left())
+                        .frame(egui::Frame::new()).show_separator_line(false).show(ui, |_| {});
+                }
+                if safe.right() < full.right() {
+                    egui::Panel::right("safe-right").resizable(false).exact_size(full.right() - safe.right())
+                        .frame(egui::Frame::new()).show_separator_line(false).show(ui, |_| {});
                 }
             }
             // Not under now playing, which is the whole screen down to the player bar.
