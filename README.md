@@ -11,12 +11,17 @@ background playback with media controls, audio focus, a home-screen widget, shar
 open links, and downloads to `Download/ytm-rs`.
 
 <p align="center">
-  <img src="android/screenshots/home.jpg" width="240" alt="Home, with shelves of playlists and new releases">
-  <img src="android/screenshots/search-vietnamese.jpg" width="240" alt="Search, typed in Vietnamese with Telex, with suggestions">
-  <img src="android/screenshots/lyrics.jpg" width="240" alt="Lạc Trôi's lyrics, synced word by word, with an English translation">
+  <img src="android/screenshots/feature-lyrics.jpg" width="260" alt="Lyrics that sing along: synced word by word, with a translation under every line">
+  <img src="android/screenshots/feature-line-sync.jpg" width="260" alt="Lyrics off? Long-press the line being sung and pick This line is now">
+  <img src="android/screenshots/feature-vietnamese.jpg" width="260" alt="Types Vietnamese the way you do: Telex and VNI in Gboard or Laban Key">
 </p>
 <p align="center">
-  <img src="android/screenshots/wide.jpg" width="740" alt="The wide layout with the phone sideways: sidebar, Home and the full player bar">
+  <img src="android/screenshots/feature-home.jpg" width="260" alt="Your music, phone-sized: bottom tabs and shelves you swipe">
+  <img src="android/screenshots/feature-downloads.jpg" width="260" alt="Download any playlist to play offline">
+  <img src="android/screenshots/feature-emoji.jpg" width="260" alt="Emoji in full color, in titles and in search">
+</p>
+<p align="center">
+  <img src="android/screenshots/feature-wide.jpg" width="796" alt="Turn it sideways: the full desktop layout with the sidebar and the complete player bar">
 </p>
 
 **Download:** the APK is on the [Releases](../../releases) page. It runs on 64-bit phones
