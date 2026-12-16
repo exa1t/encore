@@ -10,6 +10,15 @@ theirs. This fork adds a phone layout (bottom tabs, safe areas, back gesture),
 background playback with media controls, audio focus, a home-screen widget, share and
 open links, and downloads to `Download/ytm-rs`.
 
+<p align="center">
+  <img src="android/screenshots/home.jpg" width="240" alt="Home, with shelves of playlists and new releases">
+  <img src="android/screenshots/search-vietnamese.jpg" width="240" alt="Search, typed in Vietnamese with Telex, with suggestions">
+  <img src="android/screenshots/lyrics.jpg" width="240" alt="Lạc Trôi's lyrics, synced word by word, with an English translation">
+</p>
+<p align="center">
+  <img src="android/screenshots/wide.jpg" width="740" alt="The wide layout with the phone sideways: sidebar, Home and the full player bar">
+</p>
+
 **Download:** the APK is on the [Releases](../../releases) page. It runs on 64-bit phones
 with Android 8 or later. Allow "Install unknown apps" for the app you open it from, then
 sign in inside the app.
