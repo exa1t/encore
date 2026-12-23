@@ -11,7 +11,7 @@ background playback with media controls, audio focus, a home-screen widget, shar
 open links, and downloads to `Download/ytm-rs`.
 
 <p align="center">
-  <img src="android/screenshots/feature-lyrics.jpg" width="260" alt="Lyrics that sing along: synced word by word, with a translation under every line">
+  <img src="android/screenshots/feature-lyrics.jpg" width="260" alt="Lyrics that sing along: synced word by word, with a translation under every line, over the seek bar, shuffle, previous, play, next and repeat">
   <img src="android/screenshots/feature-line-sync.jpg" width="260" alt="Lyrics off? Long-press the line being sung and pick This line is now">
   <img src="android/screenshots/feature-vietnamese.jpg" width="260" alt="Types Vietnamese the way you do: Telex and VNI in Gboard or Laban Key">
 </p>
