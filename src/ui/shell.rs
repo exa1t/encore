@@ -2641,10 +2641,19 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
 }
 
 /// Where Mute keeps the volume to go back to (the player bar's and the mini player's).
-/// The phone's player bar, as phone music apps have it: the song, play/pause and next,
-/// over a thin progress line. A tap anywhere else (or a swipe up) opens Now playing,
-/// which has every other control.
+/// The phone's player bar, as phone music apps have it: the song, previous, play/pause and
+/// next, over a thin progress line. A tap anywhere else (or a swipe up) opens Now playing,
+/// where the bar gives way to the full controls (`phone_controls`).
 fn compact_player_bar(app: &mut App, ui: &mut Ui, full: Rect) {
+    let seeking = app.phone_controls_up() && phone_controls(app, ui, full);
+    // A drag whose line went away under the finger (Now playing closed) seeks to where it got.
+    let was = ui.ctx().data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(egui::Id::unique("phone-seek-dragged")), seeking));
+    if was && !seeking && let Some(t) = app.seek_drag.take() {
+        app.actions.push(Action::Seek(t));
+    }
+    if app.phone_controls_up() {
+        return;
+    }
     if ui.interact(full, ui.scope_id().with("bar-np"), Sense::click()).clicked() {
         app.actions.push(Action::OpenNowPlaying(!app.np_open));
     }
@@ -2667,12 +2676,13 @@ fn compact_player_bar(app: &mut App, ui: &mut Ui, full: Rect) {
     let cy = full.center().y + 1.0;
     let side = (full.height() - 20.0).clamp(36.0, 56.0);
     let art = Rect::from_min_size(pos2(full.left() + 12.0, cy - side / 2.0), Vec2::splat(side));
-    // The two buttons on the right, each a comfortable finger's width.
-    let button = 48.0;
-    let next_c = pos2(full.right() - 12.0 - button / 2.0, cy);
+    // The three buttons on the right, each a comfortable finger's width.
+    let button = 44.0;
+    let next_c = pos2(full.right() - 8.0 - button / 2.0, cy);
     let play_c = next_c - vec2(button, 0.0);
+    let prev_c = play_c - vec2(button, 0.0);
     let text_x = art.right() + 12.0;
-    let text_w = (play_c.x - button / 2.0 - 8.0 - text_x).max(20.0);
+    let text_w = (prev_c.x - button / 2.0 - 8.0 - text_x).max(20.0);
     match &track {
         Some(t) => {
             paint_cover(ui, art, &t.thumbs, theme::thumb_radius() + 1.0, 1.0);
@@ -2684,23 +2694,105 @@ fn compact_player_bar(app: &mut App, ui: &mut Ui, full: Rect) {
         }
     }
 
-    let round = |ui: &mut Ui, c: Pos2, glyph: char, name: &str, id: &str, enabled: bool| {
-        let r = Rect::from_center_size(c, Vec2::splat(button));
-        let resp = named(ui.interact(r, ui.scope_id().with(id), Sense::click()), name);
-        let alpha = if enabled { 1.0 } else { 0.35 };
-        if resp.is_pointer_button_down_on() {
-            ui.painter().circle_filled(c, button / 2.0, theme::glass(0.12));
-        }
-        icon_at(ui, c, glyph, 26.0, theme::with_alpha(theme::text(), alpha));
-        enabled && resp.clicked()
-    };
     let has = track.is_some();
-    if round(ui, play_c, if playing { icon::PAUSE } else { icon::PLAY }, if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") }, "bar-play", has) {
+    let color = theme::with_alpha(theme::text(), if has { 1.0 } else { 0.35 });
+    if phone_button(ui, prev_c, button, icon::SKIP_BACK, 24.0, color, crate::tr!("ui-previous"), "bar-prev") && has {
+        app.prev();
+    }
+    if phone_button(ui, play_c, button, if playing { icon::PAUSE } else { icon::PLAY }, 26.0, color, if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") }, "bar-play") && has {
         app.toggle();
     }
-    if round(ui, next_c, icon::SKIP_FORWARD, crate::tr!("ui-next"), "bar-next", has) {
+    if phone_button(ui, next_c, button, icon::SKIP_FORWARD, 24.0, color, crate::tr!("ui-next"), "bar-next") && has {
         app.next();
     }
+}
+
+/// A glyph a finger presses, its target `side` across. Whether it was tapped.
+#[allow(clippy::too_many_arguments)]
+fn phone_button(ui: &Ui, c: Pos2, side: f32, glyph: char, px: f32, color: Color32, name: &str, id: &str) -> bool {
+    let resp = named(ui.interact(Rect::from_center_size(c, Vec2::splat(side)), ui.scope_id().with(id), Sense::click()), name);
+    if resp.is_pointer_button_down_on() {
+        ui.painter().circle_filled(c, side / 2.0, theme::glass(0.12));
+    }
+    icon_at(ui, c, glyph, px, color);
+    resp.clicked()
+}
+
+/// How tall the phone's controls under Now playing are, at least.
+pub const PHONE_CONTROLS_H: f32 = 130.0;
+
+/// The phone's controls under Now playing, in the place of the small bar and the tabs: the
+/// seek line with the times under it, then shuffle, previous, play/pause, next and repeat.
+/// Whether the seek line is being dragged.
+fn phone_controls(app: &mut App, ui: &mut Ui, full: Rect) -> bool {
+    // Between the buttons a tap does nothing: a near miss shouldn't close Now playing.
+    ui.interact(full, ui.scope_id().with("np-controls-back"), Sense::click());
+    super::bar_swipe::swipe(app, ui.ctx(), full, "bar", None);
+    let status = app.audio.status.clone();
+    let total = status.duration().map(|d| d.as_secs_f32()).or(app.current().and_then(|t| t.duration).map(|d| d as f32)).unwrap_or(0.0);
+    let pos = app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()).min(total.max(0.0));
+    let accent = crate::preset::paint(&app.look().chrome.progress_color, app.accent_color());
+
+    let line = Rect::from_center_size(pos2(full.center().x, full.top() + 22.0), vec2(full.width() - 48.0, 4.0));
+    let seek = ui.interact(line.expand2(vec2(12.0, 16.0)), ui.scope_id().with("np-seek"), Sense::click_and_drag());
+    seek.widget_info(|| egui::WidgetInfo::slider(total > 0.0, pos as f64, crate::tr!("ui-seek")));
+    let held = seek.dragged_by(egui::PointerButton::Primary);
+    ui.painter().rect_filled(line, 2.0, theme::glass(0.2));
+    if total > 0.0 {
+        let x = line.left() + line.width() * pos / total;
+        ui.painter().rect_filled(line.with_max_x(x), 2.0, accent);
+        super::ab_loop::paint_loop(app, ui, line, total, pos, 2.0, theme::text());
+        ui.painter().circle_filled(pos2(x, line.center().y), 6.0 + 3.0 * theme::anim_bool(ui.ctx(), seek.id.with("h"), held, 0.12), accent);
+        // A long press: A-B repeat, as a right-click on the desktop's line.
+        super::ab_loop::loop_menu(app, ui, &seek, line, total, pos);
+        let y = line.center().y + 18.0;
+        widgets::time_at(ui, pos2(line.left(), y), Align2::LEFT_CENTER, &fmt_time(pos as u32), theme::regular(12.0), theme::text_dim());
+        widgets::time_at(ui, pos2(line.right(), y), Align2::RIGHT_CENTER, &super::fmt_end(pos, total, app.time_left), theme::regular(12.0), theme::text_dim());
+        if let Some(p) = seek.interact_pointer_pos() {
+            let t = ((p.x - line.left()) / line.width()).clamp(0.0, 1.0) * total;
+            if held {
+                app.seek_drag = Some(t);
+            }
+            if seek.drag_stopped_by(egui::PointerButton::Primary) || seek.clicked() {
+                app.seek_drag = None;
+                app.actions.push(Action::Seek(t));
+            }
+        }
+    }
+
+    let button = 52.0;
+    let step = ((full.width() - 32.0 - button) / 4.0).min(88.0);
+    let at = |k: f32| pos2(full.center().x + step * k, full.bottom() - 40.0);
+    // Shuffle and repeat, dim while off, lit with a dot under them while on.
+    let toggle = |ui: &Ui, c: Pos2, glyph: char, on: bool, name: &str, id: &str| {
+        if on {
+            ui.painter().circle_filled(c + vec2(0.0, 19.0), 2.0, accent);
+        }
+        phone_button(ui, c, button, glyph, 22.0, if on { theme::text() } else { theme::text_dim() }, name, id)
+    };
+    if toggle(ui, at(-2.0), icon::SHUFFLE, app.queue.shuffled(), crate::tr!("ui-shuffle"), "np-shuffle") {
+        app.toggle_shuffle();
+    }
+    let (glyph, on) = match app.queue.repeat {
+        Repeat::Off => (icon::REPEAT, false),
+        Repeat::All => (icon::REPEAT, true),
+        Repeat::One => (icon::REPEAT_1, true),
+    };
+    if toggle(ui, at(2.0), glyph, on, crate::tr!("ui-repeat"), "np-repeat") {
+        app.queue.repeat = app.queue.repeat.next();
+    }
+    if phone_button(ui, at(-1.0), button, icon::SKIP_BACK, 28.0, theme::text(), crate::tr!("ui-previous"), "np-prev") {
+        app.prev();
+    }
+    if phone_button(ui, at(1.0), button, icon::SKIP_FORWARD, 28.0, theme::text(), crate::tr!("ui-next"), "np-next") {
+        app.next();
+    }
+    let playing = app.playing();
+    ui.painter().circle_filled(at(0.0), 28.0, theme::text());
+    if phone_button(ui, at(0.0), 60.0, if playing { icon::PAUSE } else { icon::PLAY }, 26.0, theme::on_text(), if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") }, "np-play") {
+        app.toggle();
+    }
+    held
 }
 
 pub fn unmute_id() -> egui::Id {
@@ -2981,12 +3073,14 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
     let shown = if theme::anim_off() { 1.0 } else { theme::ease_out(age / theme::secs(0.25) as f32) };
     let t = shown * (1.0 - ((age - hold) / theme::secs(0.4) as f32).clamp(0.0, 1.0));
     let screen = ctx.content_rect();
+    let above = if super::phone(ctx) { app.bar_height() + if app.np_open { 0.0 } else { TABS_H } + 16.0 } else { 104.0 };
     let mut clicked = false;
     egui::Area::new(egui::Id::unique("toast"))
         .order(egui::Order::Tooltip)
         .pivot(Align2::CENTER_BOTTOM)
-        // Above the player bar; in the mini player, over the strip's middle.
-        .fixed_pos(Pos2::new(screen.center().x, if screen.height() < 200.0 { screen.center().y + 22.0 } else { screen.bottom() - 104.0 } + 14.0 * (1.0 - t)))
+        // Above the player bar (and a phone's tabs or its taller controls); in the mini
+        // player, over the strip's middle.
+        .fixed_pos(Pos2::new(screen.center().x, if screen.height() < 200.0 { screen.center().y + 22.0 } else { screen.bottom() - above } + 14.0 * (1.0 - t)))
         .show(ctx, |ui| {
             ui.set_opacity(t);
             let glass = app.look().app.glass.toast.filter(|_| crate::shader::glass_ready());

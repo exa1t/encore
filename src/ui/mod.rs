@@ -877,6 +877,8 @@ pub struct App {
 
     // now playing
     np_open: bool,
+    /// On a phone held upright (`phone`), as of this frame.
+    upright: bool,
     np_tab: NpTab,
     related: related::State,
     queue_open: bool,
@@ -1404,6 +1406,7 @@ impl App {
             wheel: wheel::Glide::default(),
             autoscroll: autoscroll::Autoscroll::default(),
             np_open: false,
+            upright: false,
             np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
             related: Default::default(),
             queue_open: false,
@@ -1922,9 +1925,16 @@ impl App {
         }
     }
 
+    /// Whether the phone's full controls are in the small bar's place, under Now playing.
+    fn phone_controls_up(&self) -> bool {
+        self.upright && self.np_open && self.current().is_some()
+    }
+
     fn bar_height(&self) -> f32 {
         let c = &self.look().chrome;
-        if c.player_bar == crate::preset::PlayerBar::Floating { c.bar_height + c.bar_margin[1] } else { c.bar_height }
+        // The tabs' height too, as they're gone then: the bar's top edge stays where it was.
+        let height = if self.phone_controls_up() { (c.bar_height + shell::TABS_H).max(shell::PHONE_CONTROLS_H) } else { c.bar_height };
+        if c.player_bar == crate::preset::PlayerBar::Floating { height + c.bar_margin[1] } else { height }
     }
 
     fn toast(&mut self, msg: impl Into<String>) {
@@ -2201,6 +2211,7 @@ impl eframe::App for App {
 
         self.sync_look();
         let look = self.look();
+        self.upright = phone(&ctx);
         // A spring's overshoot isn't for this: it would say "covered" before it is.
         let np = theme::anim_bool_timed(&ctx, "np-open", self.np_open && self.current().is_some(), look.app.np_open_secs).min(1.0);
         // The pages keep their mode while now playing slides over them. Now playing is dark;
