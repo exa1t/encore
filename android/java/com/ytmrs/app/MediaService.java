@@ -21,6 +21,7 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -38,7 +39,8 @@ public class MediaService extends Service {
     static final String ACTION = "com.ytmrs.app.MEDIA";
 
     // Event codes, as souvlaki's Android platform reads them.
-    static final int PLAY = 0, PAUSE = 1, TOGGLE = 2, NEXT = 3, PREVIOUS = 4, STOP = 5, SEEK = 6;
+    static final int PLAY = 0, PAUSE = 1, TOGGLE = 2, NEXT = 3, PREVIOUS = 4, STOP = 5, SEEK = 6,
+            SHUFFLE = 8, REPEAT = 9, LIKE = 10;
 
     static native void nativeMediaEvent(int code, long arg);
 
@@ -48,6 +50,10 @@ public class MediaService extends Service {
     private static Bitmap cover;
     private static long length = -1;
     private static int state; // 0 stopped, 1 paused, 2 playing
+    private static long position, positionAt; // where the song was, and when (elapsedRealtime)
+    private static boolean shuffle;
+    private static int repeat; // 0 off, 1 all, 2 one
+    private static int liked = -1; // 0 no, 1 yes, -1 no song
     private static boolean running;
     private static PowerManager.WakeLock wake;
     private static Bitmap smallCover;
@@ -79,6 +85,13 @@ public class MediaService extends Service {
             @Override public void onSkipToPrevious() { nativeMediaEvent(PREVIOUS, 0); }
             @Override public void onStop() { nativeMediaEvent(STOP, 0); }
             @Override public void onSeekTo(long pos) { nativeMediaEvent(SEEK, pos); }
+            @Override public void onCustomAction(String name, android.os.Bundle extras) {
+                switch (name) {
+                    case "like": press(LIKE); break;
+                    case "shuffle": press(SHUFFLE); break;
+                    case "repeat": press(REPEAT); break;
+                }
+            }
         });
         Intent open = new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         session.setSessionActivity(PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_IMMUTABLE));
@@ -159,14 +172,9 @@ public class MediaService extends Service {
     static synchronized void setPlayback(int s, long pos) {
         if (session == null) return;
         state = s;
-        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
-                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
-                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
-        int ps = s == 2 ? PlaybackState.STATE_PLAYING : s == 1 ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_STOPPED;
-        session.setPlaybackState(new PlaybackState.Builder()
-                .setActions(actions)
-                .setState(ps, pos < 0 ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : pos, s == 2 ? 1f : 0f)
-                .build());
+        position = pos;
+        positionAt = SystemClock.elapsedRealtime();
+        publishState();
         if (s == 2) wake.acquire(); else wake.release();
         if (s == 2 && !hasFocus) {
             hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
@@ -176,6 +184,46 @@ public class MediaService extends Service {
             hasFocus = false;
         }
         refresh();
+    }
+
+    /** Shuffle, repeat and the song's like changed: their buttons show it. */
+    static synchronized void setModes(boolean s, int r, int l) {
+        if (session == null) return;
+        shuffle = s; repeat = r; liked = l;
+        publishState();
+        refresh();
+    }
+
+    /** A button, with what it asks for now: a mode's next step, or just the press. */
+    private static void press(int code) {
+        long arg;
+        synchronized (MediaService.class) {
+            arg = code == SHUFFLE ? (shuffle ? 0 : 1) : code == REPEAT ? (repeat + 1) % 3 : code == LIKE ? (liked == 1 ? 0 : 1) : 0;
+        }
+        nativeMediaEvent(code, arg);
+    }
+
+    private static int likeIcon() { return liked == 1 ? R.drawable.ic_liked : R.drawable.ic_like; }
+    private static int shuffleIcon() { return shuffle ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle; }
+    private static int repeatIcon() { return repeat == 2 ? R.drawable.ic_repeat_one : repeat == 1 ? R.drawable.ic_repeat_on : R.drawable.ic_repeat; }
+
+    /**
+     * What the system's player shows: play or pause, the position, and its buttons. Android 13
+     * on takes them from here, the first two of our own beside the usual three (like and
+     * repeat; shuffle where there is room for more).
+     */
+    private static void publishState() {
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+        int ps = state == 2 ? PlaybackState.STATE_PLAYING : state == 1 ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_STOPPED;
+        PlaybackState.Builder b = new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(ps, position < 0 ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : position, state == 2 ? 1f : 0f, positionAt);
+        if (liked >= 0) b.addCustomAction("like", liked == 1 ? "Unlike" : "Like", likeIcon());
+        b.addCustomAction("repeat", "Repeat", repeatIcon());
+        b.addCustomAction("shuffle", "Shuffle", shuffleIcon());
+        session.setPlaybackState(b.build());
     }
 
     private static void publishMetadata() {
@@ -265,7 +313,7 @@ public class MediaService extends Service {
             startForeground(NOTIFICATION, n);
         }
         if (intent != null && ACTION.equals(intent.getAction())) {
-            nativeMediaEvent(intent.getIntExtra("code", -1), 0);
+            press(intent.getIntExtra("code", -1));
         }
         return START_NOT_STICKY;
     }

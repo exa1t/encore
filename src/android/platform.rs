@@ -306,6 +306,18 @@ pub fn night_mode(light: Option<bool>) {
     }
 }
 
+/// A short message from the system, over whatever app is in front: for a press on the media
+/// controls, when the app's own toasts aren't on screen.
+pub fn system_toast(text: &str) {
+    let shown = with_activity(|env, activity| {
+        let text = env.new_string(text)?;
+        env.call_method(activity, "systemToast", "(Ljava/lang/String;)V", &[(&text).into()]).map(drop)
+    });
+    if let Err(e) = shown {
+        log::warn!("system toast: {e:?}");
+    }
+}
+
 /// Back with nowhere left to go back to: to the home screen, the music playing on.
 pub fn move_to_back() {
     if let Err(e) = with_activity(|env, activity| env.call_method(activity, "moveToBack", "()V", &[]).map(drop)) {

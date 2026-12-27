@@ -228,6 +228,11 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> moveTaskToBack(true));
     }
 
+    /** A message over whatever app is in front, for a press on the media controls. */
+    public void systemToast(String text) {
+        runOnUiThread(() -> android.widget.Toast.makeText(getApplicationContext(), text, android.widget.Toast.LENGTH_SHORT).show());
+    }
+
     // ---------------------------------------------------------------- media session
     // Called by souvlaki's Android platform (vendor/souvlaki/src/platform/android).
 
@@ -237,6 +242,10 @@ public class MainActivity extends NativeActivity {
 
     public void mediaPlayback(int state, long positionMs) {
         MediaService.setPlayback(state, positionMs);
+    }
+
+    public void mediaModes(boolean shuffle, int repeat, int liked) {
+        MediaService.setModes(shuffle, repeat, liked);
     }
 
     // ---------------------------------------------------------------- sign-in

@@ -1575,7 +1575,7 @@ impl App {
         // The saved repeat goes out now, not on the first frame: a widget can ask as soon
         // as the name appears.
         if let Some(m) = &mut app.media {
-            m.sync_modes(app.queue.shuffled(), app.queue.repeat);
+            m.sync_modes(app.queue.shuffled(), app.queue.repeat, None);
         }
         app
     }
@@ -2008,6 +2008,7 @@ impl eframe::App for App {
         hotkeys::poll(self, ctx, frame);
         // System media controls and taskbar buttons follow the player however it changed.
         let playing = self.playing() || self.buffering;
+        let liked = self.current().is_some().then(|| self.heard_liked());
         if let Some(m) = &mut self.media {
             // Play and pause from the OS skip the frame while they'd do what `toggle` does.
             m.set_direct(self.queue.index.is_some() && self.resume_at.is_none() && !self.jam.guest());
@@ -2020,7 +2021,7 @@ impl eframe::App for App {
             if let Some(wait) = m.sync_volume(self.audio.volume()) {
                 ctx.request_repaint_after(wait);
             }
-            m.sync_modes(self.queue.shuffled(), self.queue.repeat);
+            m.sync_modes(self.queue.shuffled(), self.queue.repeat, liked);
         }
         // No sleep while playing, and the screen stays on for a video on show: this song's
         // (picture in picture keeps the last one's player for a song after it), or for

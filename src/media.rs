@@ -94,6 +94,9 @@ pub struct Media {
     /// Shuffle and repeat as the OS was last told them (only MPRIS shows them).
     shuffle: Option<bool>,
     repeat: Option<LoopStatus>,
+    /// The song's like as the OS was last told it (only Android shows it).
+    #[cfg(target_os = "android")]
+    liked: Option<Option<bool>>,
     #[cfg(windows)]
     thumbbar: Option<Box<std::cell::RefCell<Option<thumbbar::ThumbBar>>>>,
 }
@@ -136,6 +139,8 @@ impl Media {
             track: None,
             shuffle: None,
             repeat: None,
+            #[cfg(target_os = "android")]
+            liked: None,
             #[cfg(windows)]
             thumbbar,
         })
@@ -253,7 +258,19 @@ impl Media {
 
     /// The app's shuffle and repeat, where the OS shows them: only MPRIS does. Each goes
     /// out when it changes.
-    pub fn sync_modes(&mut self, shuffle: bool, repeat: Repeat) {
+    /// Android shows them too, with `liked`: whether the song playing is, or none with no
+    /// song.
+    pub fn sync_modes(&mut self, shuffle: bool, repeat: Repeat, liked: Option<bool>) {
+        #[cfg(target_os = "android")]
+        {
+            let now = (Some(shuffle), Some(loop_status(repeat)), Some(liked));
+            if (self.shuffle, self.repeat, self.liked) != now {
+                (self.shuffle, self.repeat, self.liked) = now;
+                let _ = self.controls.set_modes(shuffle, loop_status(repeat), liked);
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = liked;
         if !MPRIS {
             return;
         }

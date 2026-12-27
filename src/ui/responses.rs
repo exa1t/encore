@@ -115,6 +115,17 @@ impl App {
                         m.resend_repeat();
                     }
                 }
+                // As the player bar's heart does; its button follows once the like has.
+                // Signed out, the reason shows over whatever app is in front.
+                #[cfg(target_os = "android")]
+                MediaControlEvent::SetLiked(_) if !self.logged_in => crate::platform::system_toast(crate::tr!("status-sign-in-like")),
+                MediaControlEvent::SetLiked(like) => {
+                    if like != self.heard_liked()
+                        && let Some(action) = self.heard_like_action(like)
+                    {
+                        self.apply(action);
+                    }
+                }
                 MediaControlEvent::SetVolume(v) => {
                     if let Some(v) = crate::media::volume_from_os(v) {
                         self.audio.set_volume(v);

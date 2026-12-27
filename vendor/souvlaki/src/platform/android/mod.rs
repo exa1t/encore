@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use jni::objects::{JObject, JValue};
 use jni::{JNIEnv, JavaVM};
 
-use crate::{MediaControlEvent, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig};
+use crate::{LoopStatus, MediaControlEvent, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig};
 
 #[derive(Debug)]
 pub struct Error(String);
@@ -42,6 +42,13 @@ pub fn dispatch(code: i32, arg: i64) {
         5 => MediaControlEvent::Stop,
         6 => MediaControlEvent::SetPosition(MediaPosition(std::time::Duration::from_millis(arg.max(0) as u64))),
         7 => MediaControlEvent::Raise,
+        8 => MediaControlEvent::SetShuffle(arg != 0),
+        9 => MediaControlEvent::SetLoopStatus(match arg {
+            1 => LoopStatus::Playlist,
+            2 => LoopStatus::Track,
+            _ => LoopStatus::None,
+        }),
+        10 => MediaControlEvent::SetLiked(arg != 0),
         _ => return,
     };
     if let Some(h) = HANDLER.lock().unwrap().as_ref() {
@@ -101,6 +108,18 @@ impl MediaControls {
         };
         let pos = pos.map_or(-1, |p| p.0.as_millis() as i64);
         with_activity(|env, a| env.call_method(a, "mediaPlayback", "(IJ)V", &[JValue::Int(state), JValue::Long(pos)]).map(drop))
+    }
+
+    /// Shuffle, repeat and the song's like, for their buttons. `liked`: none with no
+    /// song, which leaves the button out.
+    pub fn set_modes(&mut self, shuffle: bool, repeat: LoopStatus, liked: Option<bool>) -> Result<(), Error> {
+        let repeat = match repeat {
+            LoopStatus::None => 0,
+            LoopStatus::Playlist => 1,
+            LoopStatus::Track => 2,
+        };
+        let liked = liked.map_or(-1, i32::from);
+        with_activity(|env, a| env.call_method(a, "mediaModes", "(ZII)V", &[JValue::Bool(shuffle.into()), JValue::Int(repeat), JValue::Int(liked)]).map(drop))
     }
 
     pub fn set_metadata(&mut self, m: MediaMetadata) -> Result<(), Error> {

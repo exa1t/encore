@@ -67,6 +67,8 @@ pub enum MediaControlEvent {
     /// ytm-rs: the repeat mode asked for (MPRIS's `LoopStatus`). Once handled, the app
     /// tells `MediaControls::set_loop_status` what it is now. (*MPRIS only*)
     SetLoopStatus(LoopStatus),
+    /// ytm-rs: like the song playing, or take the like away. (*Android only*)
+    SetLiked(bool),
 
     /// Bring the media player's user interface to the front using any appropriate mechanism available.
     Raise,
