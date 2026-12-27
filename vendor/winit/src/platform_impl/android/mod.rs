@@ -549,7 +549,8 @@ impl<T: 'static> EventLoop<T> {
         self.pending_redraw |= self.redraw_flag.get_and_reset();
 
         timeout =
-            if self.running && (self.pending_redraw || self.user_events_receiver.has_incoming()) {
+            // ytm-rs: user events count while suspended too (see the wake up below).
+            if (self.running && self.pending_redraw) || self.user_events_receiver.has_incoming() {
                 // If we already have work to do then we don't want to block on the next poll
                 Some(Duration::ZERO)
             } else {
@@ -577,10 +578,15 @@ impl<T: 'static> EventLoop<T> {
                     //
                     // For now, user_events and redraw_requests are the only reasons to expect
                     // a wake up here so we can ignore the wake up if there are no events/requests.
-                    // We also ignore wake ups while suspended.
+                    // We also ignore redraw requests while suspended.
+                    //
+                    // ytm-rs: but not user events. Paused in the background nothing else is
+                    // due to run, so the app slept on through the media controls: Play went
+                    // straight to the player, and the seek, the position shown and the next
+                    // song waited until the app was opened.
                     self.pending_redraw |= self.redraw_flag.get_and_reset();
-                    if !self.running
-                        || (!self.pending_redraw && !self.user_events_receiver.has_incoming())
+                    if !(self.running && self.pending_redraw)
+                        && !self.user_events_receiver.has_incoming()
                     {
                         return;
                     }

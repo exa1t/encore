@@ -392,6 +392,13 @@ impl EpiIntegration {
 
         let logic_output = self.egui_ctx.run_logic(&raw_input, |ctx| {
             profiling::scope!("App::logic");
+            // ytm-rs: egui's clock stands still without a pass, which on Android is all the
+            // time the app is in the background: what waits a while there (an unlike, sent
+            // once its Undo has gone) never came due.
+            #[cfg(target_os = "android")]
+            if let Some(time) = raw_input.time {
+                ctx.input_mut(|i| i.time = time);
+            }
             app.logic(ctx, &mut self.frame);
         });
 
