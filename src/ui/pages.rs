@@ -375,6 +375,31 @@ fn find_box_right(ui: &mut Ui, find: &mut ListFind, sel: &mut Selection, page: &
     find_tools(ui, find, sel, page, tracks, &[], false, false, &mut Vec::new(), true);
 }
 
+/// The room a list's Sort button and find box take side by side.
+const TOOLS_W: f32 = SORT_W + 8.0 + super::find::BOX_W;
+
+/// A Library tab's row of buttons, then the Sort button and find box of its list: at the
+/// row's right end where the buttons leave room for them (how much depends on the
+/// language), or on a line of their own, as a playlist's are on a narrow page.
+fn tool_row(ui: &mut Ui, find: &mut ListFind, sel: &mut Selection, page: &Page, tracks: &[Track], buttons: impl FnOnce(&mut Ui, &mut Selection)) {
+    let full = ui.available_rect_before_wrap();
+    let end = ui
+        .horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            buttons(ui, sel);
+            ui.cursor().min
+        })
+        .inner;
+    let one_line = end.y < full.top() + 30.0;
+    if one_line && full.right() - end.x >= TOOLS_W {
+        let rest = Rect::from_min_max(pos2(end.x, full.top()), pos2(full.right(), full.top() + 38.0));
+        find_box_right(&mut ui.new_child(egui::UiBuilder::new().id_salt("tools").max_rect(rest)), find, sel, page, tracks);
+        return;
+    }
+    ui.add_space(4.0);
+    find_tools(ui, find, sel, page, tracks, &[], false, false, &mut Vec::new(), false);
+}
+
 /// The Sort button, then the find box; `right`: against the right edge of the row. Your own
 /// playlist (`saved` has its orders) gets YouTube Music's Sort, the rest the app's own;
 /// `busy`: it can't be sorted for now; `sorting`: because a sort of it is under way.
@@ -1737,22 +1762,28 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 return;
             }
             let Some(h) = &app.history else { return };
-            ui.horizontal(|ui| find_box_right(ui, &mut app.find, &mut app.selection, &app.page, h));
+            let beside = ui.available_width() >= TOOLS_W;
+            find_tools(ui, &mut app.find, &mut app.selection, &app.page, h, &[], false, false, &mut Vec::new(), beside);
             ui.add_space(8.0);
             list(ui, &rows, &app.liked, h, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album_artists: &[] }, &mut app.actions);
         }
         LibTab::Uploads => {
-            ui.horizontal(|ui| {
-                if pill(ui, crate::tr!("nav-upload-music"), Some(icon::UPLOAD), true).clicked() {
-                    app.pick_uploads(ui.ctx());
+            let mut pick = false;
+            let songs = app.uploads.as_deref().unwrap_or_default();
+            let mut buttons = |ui: &mut Ui, _: &mut Selection| {
+                pick = pill(ui, crate::tr!("nav-upload-music"), Some(icon::UPLOAD), true).clicked();
+                if !songs.is_empty() && pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() {
+                    app.actions.push(Action::Shuffle(songs.to_vec()));
                 }
-                if app.uploads.as_ref().is_some_and(|u| !u.is_empty()) && pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() {
-                    app.actions.push(Action::Shuffle(app.uploads.clone().unwrap_or_default()));
-                }
-                if let Some(up) = &app.uploads {
-                    find_box_right(ui, &mut app.find, &mut app.selection, &app.page, up);
-                }
-            });
+            };
+            if app.uploads.is_some() {
+                tool_row(ui, &mut app.find, &mut app.selection, &app.page, songs, buttons);
+            } else {
+                ui.horizontal(|ui| buttons(ui, &mut app.selection));
+            }
+            if pick {
+                app.pick_uploads(ui.ctx());
+            }
             ui.add_space(6.0);
             ui.label(RichText::new(crate::tr!("nav-upload-drop")).font(theme::regular(13.0)).color(theme::text_dim()));
             ui.add_space(12.0);
@@ -1772,23 +1803,30 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 return;
             }
             let Some(songs) = &app.downloads else { return };
-            ui.horizontal(|ui| {
+            let (mut play, mut shuffle) = (false, false);
+            let mut buttons = |ui: &mut Ui, sel: &mut Selection| {
                 if !songs.is_empty() {
-                    if pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked() {
-                        app.actions.push(play_all(&app.find, &app.page, songs));
-                    }
-                    if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() {
-                        app.actions.push(Action::Shuffle(songs.clone()));
-                    }
+                    play = pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked();
+                    shuffle = pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked();
                 }
                 if pill(ui, crate::tr!("nav-open-folder"), Some(icon::FOLDER_OPEN), false).clicked() {
                     crate::downloads::open_folder();
                 }
                 if !songs.is_empty() {
-                    select_pill(ui, &mut app.selection, &app.page);
-                    find_box_right(ui, &mut app.find, &mut app.selection, &app.page, songs);
+                    select_pill(ui, sel, &app.page);
                 }
-            });
+            };
+            if songs.is_empty() {
+                ui.horizontal(|ui| buttons(ui, &mut app.selection));
+            } else {
+                tool_row(ui, &mut app.find, &mut app.selection, &app.page, songs, buttons);
+            }
+            if play {
+                app.actions.push(play_all(&app.find, &app.page, songs));
+            }
+            if shuffle {
+                app.actions.push(Action::Shuffle(songs.clone()));
+            }
             // Side by side, as many to a line as fit at 280 wide or more.
             let mut cancel = None;
             let (gap, full) = (8.0, ui.available_width());
@@ -1838,16 +1876,18 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                 ui.label(RichText::new(crate::tr!("nav-empty")).color(theme::text_dim()));
             }
             if !liked.is_empty() {
-                ui.horizontal(|ui| {
-                    if pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked() {
-                        app.actions.push(play_all(&app.find, &app.page, liked));
-                    }
-                    if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() {
-                        app.actions.push(Action::Shuffle(liked.clone()));
-                    }
-                    select_pill(ui, &mut app.selection, &app.page);
-                    find_box_right(ui, &mut app.find, &mut app.selection, &app.page, liked);
+                let (mut play, mut shuffle) = (false, false);
+                tool_row(ui, &mut app.find, &mut app.selection, &app.page, liked, |ui, sel| {
+                    play = pill(ui, crate::tr!("ui-play"), Some(icon::PLAY), true).clicked();
+                    shuffle = pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked();
+                    select_pill(ui, sel, &app.page);
                 });
+                if play {
+                    app.actions.push(play_all(&app.find, &app.page, liked));
+                }
+                if shuffle {
+                    app.actions.push(Action::Shuffle(liked.clone()));
+                }
                 ui.add_space(10.0);
             }
             list(ui, &rows, &app.liked, liked, true, plain, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable: false, page: &app.page, own: false, album_artists: &[] }, &mut app.actions);
@@ -5343,6 +5383,55 @@ mod eq_preset_tests {
     fn every_equalizer_preset_has_a_message() {
         for (name, _) in &crate::audio::eq::PRESETS {
             assert!(super::eq_preset_message(name).is_some(), "{name}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tool_row_tests {
+    use super::*;
+
+    /// At any width, none of a Library tab's buttons, its Sort button and its find box is
+    /// drawn over another or past the page's edge: in English, and with longer words.
+    #[test]
+    fn a_library_tabs_buttons_never_overlap() {
+        for words in [["Play", "Shuffle", "Open folder", "Select"], ["Phát", "Phát ngẫu nhiên", "Mở thư mục", "Chọn"]] {
+            for width in [320.0, 351.0, 420.0, 560.0, 719.0, 800.0, 900.0, 1000.0, 1200.0] {
+                let ctx = egui::Context::default();
+                let page = Page::Library(LibTab::Downloads);
+                let tracks: Vec<Track> = (0..40).map(|i| Track { id: i.to_string(), title: format!("Song {i}"), ..Default::default() }).collect();
+                let (mut find, mut sel) = (ListFind::default(), Selection::default());
+                let mut rects: Vec<Rect> = Vec::new();
+                for _ in 0..3 {
+                    rects.clear();
+                    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 600.0))), ..Default::default() };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        tool_row(ui, &mut find, &mut sel, &page, &tracks, |ui, _| {
+                            for w in words {
+                                pill(ui, w, Some(icon::PLAY), false);
+                            }
+                        });
+                    });
+                    // Every button's and the box's own background.
+                    for s in &out.shapes {
+                        if let egui::Shape::Rect(r) = &s.shape
+                            && r.rect.height() > 30.0
+                            && r.rect.height() < 60.0
+                            && r.fill.a() > 0
+                        {
+                            rects.push(r.rect);
+                        }
+                    }
+                    out.textures_delta.clear();
+                }
+                assert_eq!(rects.len(), 6, "four buttons, Sort and the box at {width}: {rects:?}");
+                for (i, a) in rects.iter().enumerate() {
+                    assert!(a.left() >= -0.5 && a.right() <= width + 0.5, "{a:?} runs off a page {width} wide");
+                    for b in &rects[i + 1..] {
+                        assert!(!a.shrink(0.5).intersects(b.shrink(0.5)), "{a:?} and {b:?} overlap at {width}");
+                    }
+                }
+            }
         }
     }
 }
