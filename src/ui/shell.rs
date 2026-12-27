@@ -2654,10 +2654,16 @@ fn compact_player_bar(app: &mut App, ui: &mut Ui, full: Rect) {
     if app.phone_controls_up() {
         return;
     }
-    if ui.interact(full, ui.scope_id().with("bar-np"), Sense::click()).clicked() {
+    let bar = ui.interact(full, ui.scope_id().with("bar-np"), Sense::click());
+    if bar.clicked() {
         app.actions.push(Action::OpenNowPlaying(!app.np_open));
     }
     super::bar_swipe::swipe(app, ui.ctx(), full, "bar", None);
+    // Held, the song's menu, as on its row in a list.
+    if let Some(t) = app.playing_track().or(app.current()).cloned() {
+        let liked = app.heard_liked();
+        widgets::context_popup(&bar).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| widgets::song_menu(ui, &t, None, liked, None, None, &mut app.actions));
+    }
     let look = app.look();
     let status = app.audio.status.clone();
     let track = app.current().cloned();

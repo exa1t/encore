@@ -1772,6 +1772,9 @@ pub fn install_style(ctx: &egui::Context) {
     // on, egui would pin the window to that Dark too, and a pinned window hears nothing more
     // from the system, so on macOS Mode: System stayed as it was at launch (#412).
     ctx.options_mut(|o| o.sync_window_theme = false);
+    // A finger held this long opens a menu, about as soon as in other Android apps.
+    #[cfg(target_os = "android")]
+    ctx.options_mut(|o| o.input_options.max_click_duration = 0.5);
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         s.spacing.button_padding = egui::vec2(14.0, 7.0);

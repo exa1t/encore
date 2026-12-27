@@ -1161,7 +1161,7 @@ pub fn menu_popup<'a>(resp: &Response) -> egui::Popup<'a> {
 /// it closes the menu.
 pub fn right_click_menu<'a>(resp: &Response) -> egui::Popup<'a> {
     menu_popup(resp)
-        .open_memory(if resp.container_secondary_clicked() {
+        .open_memory(if resp.container_secondary_clicked() || held(resp) {
             Some(egui::SetOpenCommand::Bool(true))
         } else if resp.container_clicked() {
             Some(egui::SetOpenCommand::Bool(false))
@@ -1169,6 +1169,38 @@ pub fn right_click_menu<'a>(resp: &Response) -> egui::Popup<'a> {
             None
         })
         .at_pointer_fixed()
+}
+
+/// Under an open menu on a phone, over all the rest: a tap beside the menu only closes it,
+/// as in other apps, rather than play the song it lands on. (The menus themselves see the
+/// tap outside them.) Called each frame, once the page is drawn.
+pub fn menu_backdrop(ctx: &egui::Context) {
+    if !egui::Popup::is_any_open(ctx) {
+        return;
+    }
+    let id = egui::Id::unique("menu-backdrop");
+    // Menus are above this order; now playing, Settings and the player bar are in it.
+    ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+    let screen = ctx.viewport_rect();
+    egui::Area::new(id).order(egui::Order::Middle).constrain(false).fixed_pos(screen.min).show(ctx, |ui| {
+        ui.allocate_rect(screen, Sense::click_and_drag());
+    });
+}
+
+/// Whether a finger has just been held still anywhere on `resp`, for its menu: also over
+/// the names and buttons inside it, which egui gives the long press to. Once a press.
+fn held(resp: &Response) -> bool {
+    let (max, near) = resp.ctx.options(|o| (o.input_options.max_click_duration, o.input_options.max_click_dist));
+    resp.container_contains_pointer()
+        // Something there is being dragged: a grip, a slider.
+        && resp.ctx.dragged_id().is_none()
+        && resp.ctx.input(|i| {
+            let p = &i.pointer;
+            i.any_touches()
+                && p.primary_down()
+                && p.press_origin().zip(p.latest_pos()).is_some_and(|(a, b)| resp.interact_rect.contains(a) && a.distance(b) <= near)
+                && p.press_start_time().is_some_and(|start| i.time - start > max && i.time - f64::from(i.unstable_dt) - start <= max)
+        })
 }
 
 /// A right-click menu, in the theme's look.
@@ -1837,6 +1869,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         }
         tip_if_elided(ui, ar, &g, &album.name);
     }
+    let mut unliking = false;
     if let Some(rating) = rating {
         let label = match rating {
             SongRating::Like => crate::tr!("ui-unlike"),
@@ -1847,6 +1880,8 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
         let button = named(ui.interact(slot, base.id.with(("rating", label)), Sense::click()), label)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let gesture = super::ratings::like_gesture(ui, &button, super::ratings::rating_id(t), rating == SongRating::Like, None);
+        // Holding a liked song's heart takes the like away, rather than open the menu.
+        unliking = rating == SongRating::Like && button.contains_pointer();
         let highlighted = button.hovered() || button.has_focus();
         if rating != SongRating::Indifferent || hovered || button.has_focus() {
             if rating == SongRating::Dislike {
@@ -1910,8 +1945,12 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
             ui.data_mut(|d| d.insert_temp(open_id, open));
         }
     }
-    // Right-click anywhere on the row opens the same menu.
-    context_popup(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| song_menu(ui, t, None, o.liked, o.remove.as_ref(), o.queue_remove, acts));
+    // Right-click anywhere on the row opens the same menu, or a finger held on it.
+    let mut menu = context_popup(&resp);
+    if !unliking && held(&base) {
+        menu = menu.open_memory(Some(egui::SetOpenCommand::Bool(true)));
+    }
+    menu.close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| song_menu(ui, t, None, o.liked, o.remove.as_ref(), o.queue_remove, acts));
     resp
 }
 
@@ -2945,6 +2984,76 @@ mod go_to_album_tests {
     fn a_song_naming_its_album_goes_to_it() {
         let t = Track { id: "aBhrEv5Z7uc".into(), album: Some(Link { name: "Odyssey".into(), id: Some("MPREb_83fMW9gQPxu".into()) }), ..Default::default() };
         assert_eq!(go_to_album(&t, None).as_deref(), Some("MPREb_83fMW9gQPxu"));
+    }
+
+    /// A finger held on a song's row opens its menu, on the artist's name (a link of its own)
+    /// and on the time too; a tap doesn't, nor a finger that moves off to scroll.
+    #[test]
+    fn a_finger_held_anywhere_on_a_song_opens_its_menu() {
+        use super::*;
+        let held_at = |x: f32, y: f32, secs: f64, moves: f32| {
+            let ctx = egui::Context::default();
+            let track = Track { title: "Song".into(), artists: vec![crate::model::Link { name: "Somebody".into(), id: Some("UC1".into()) }], duration: Some(100), ..Default::default() };
+            let mut time = 0.0;
+            let mut acts = Vec::new();
+            let mut frame = |dt: f64, events: Vec<egui::Event>| {
+                time += dt;
+                let raw = egui::RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 700.0))), events, ..Default::default() };
+                let o = RowOpts { number: None, show_album: false, plays_col: false, current: false, playing: false, accent: Color32::RED, time: 0.0, liked: false, added: None, pick: false, selected: None, remove: None, queue_remove: None, album_artists: false, replays: false };
+                ctx.run_ui(raw, |ui| drop(track_row(ui, &track, &o, &mut acts))).textures_delta.clear();
+            };
+            let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let (at, to) = (pos2(x, y), pos2(x, y + moves));
+            frame(0.1, vec![]);
+            frame(0.1, vec![touch(egui::TouchPhase::Start, at), egui::Event::PointerMoved(at), button(at, true)]);
+            frame(0.05, vec![touch(egui::TouchPhase::Move, to), egui::Event::PointerMoved(to)]);
+            for _ in 0..(secs / 0.05) as usize {
+                frame(0.05, vec![]);
+            }
+            frame(0.05, vec![touch(egui::TouchPhase::End, to), button(to, false), egui::Event::PointerGone]);
+            frame(0.05, vec![]);
+            (egui::Popup::is_any_open(&ctx), acts.len())
+        };
+        // The cover, the title, the artist, and past the end of them.
+        for (x, y) in [(20.0, 28.0), (90.0, 18.0), (90.0, 38.0), (250.0, 28.0), (385.0, 10.0)] {
+            assert_eq!(held_at(x, y, 1.2, 0.0), (true, 0), "held at {x}, {y}");
+            assert!(!held_at(x, y, 1.2, 30.0).0, "scrolled at {x}, {y}");
+        }
+        assert_eq!(held_at(90.0, 38.0, 0.05, 0.0), (false, 1), "a tap on the artist opens them");
+    }
+
+    /// With a menu open, a tap beside it closes it and doesn't reach the song under it.
+    #[test]
+    fn a_tap_beside_a_menu_only_closes_it() {
+        use super::*;
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let (mut opened, mut song) = (0, 0);
+        let mut frame = |events: Vec<egui::Event>, open: bool| {
+            time += 0.05;
+            let raw = egui::RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 700.0))), events, ..Default::default() };
+            ctx.run_ui(raw, |ui| {
+                let row = ui.interact(Rect::from_min_size(pos2(0.0, 400.0), vec2(400.0, 56.0)), egui::Id::unique("row"), Sense::click());
+                song += usize::from(row.clicked());
+                let top = ui.interact(Rect::from_min_size(Pos2::ZERO, vec2(100.0, 30.0)), egui::Id::unique("top"), Sense::click());
+                egui::Popup::menu(&top).open_memory(open.then_some(egui::SetOpenCommand::Bool(true))).show(|ui| ui.label("Like song"));
+                menu_backdrop(ui.ctx());
+            })
+            .textures_delta
+            .clear();
+            opened = usize::from(egui::Popup::is_any_open(&ctx));
+            (opened, song)
+        };
+        let at = pos2(200.0, 420.0);
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(vec![], true);
+        assert_eq!(frame(vec![], false), (1, 0));
+        frame(vec![egui::Event::PointerMoved(at), button(true)], false);
+        assert_eq!(frame(vec![button(false)], false), (0, 0), "the first tap closes the menu");
+        frame(vec![], false);
+        frame(vec![button(true)], false);
+        assert_eq!(frame(vec![button(false)], false), (0, 1), "the next one is the song's");
     }
 
     #[test]

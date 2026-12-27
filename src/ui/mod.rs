@@ -2564,6 +2564,9 @@ impl eframe::App for App {
             self.restore_art();
         }
         theme::set_mode(&ctx, bar_light);
+        if cfg!(target_os = "android") {
+            widgets::menu_backdrop(&ctx);
+        }
         self.draw_dialog(&ctx);
         palette::show(self, &ctx);
         hotkeys::capture_dialog(self, &ctx);
