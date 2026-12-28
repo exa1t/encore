@@ -55,6 +55,7 @@ public class MediaService extends Service {
     private static int repeat; // 0 off, 1 all, 2 one
     private static int liked = -1; // 0 no, 1 yes, -1 no song
     private static boolean running;
+    private static boolean dismissed; // the notification swiped away: none until the next play
     private static PowerManager.WakeLock wake;
     private static Bitmap smallCover;
     private static AudioManager audio;
@@ -171,6 +172,7 @@ public class MediaService extends Service {
 
     static synchronized void setPlayback(int s, long pos) {
         if (session == null) return;
+        if (s == 2 && state != 2) dismissed = false;
         state = s;
         position = pos;
         positionAt = SystemClock.elapsedRealtime();
@@ -269,11 +271,17 @@ public class MediaService extends Service {
     private static void refresh() {
         if (app == null) return;
         PlayerWidget.update(app);
-        if (state == 0 && !running) return;
+        if (dismissed || state == 0 && !running) return;
         if (!running) {
             if (state != 2) return;
-            running = true;
-            app.startForegroundService(new Intent(app, MediaService.class));
+            try {
+                app.startForegroundService(new Intent(app, MediaService.class));
+                running = true;
+            } catch (IllegalStateException e) {
+                // Not allowed from the background just now (Android 12 on): the music plays
+                // without its notification, tried again as the song or its state changes.
+                android.util.Log.w("ytm-rs", "couldn't start the playback service", e);
+            }
             return;
         }
         app.getSystemService(NotificationManager.class).notify(NOTIFICATION, build(app));
@@ -304,8 +312,25 @@ public class MediaService extends Service {
         return b.build();
     }
 
+    /** The notification swiped away: the music stops, and it stays gone until the next play. */
+    private void dismiss(int startId) {
+        synchronized (MediaService.class) {
+            dismissed = true;
+            running = false;
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        app.getSystemService(NotificationManager.class).cancel(NOTIFICATION);
+        stopSelf(startId); // not a play that has come since
+        nativeMediaEvent(STOP, 0);
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // Before the notification below, which would bring it straight back.
+        if (intent != null && ACTION.equals(intent.getAction()) && intent.getIntExtra("code", -1) == STOP) {
+            dismiss(startId);
+            return START_NOT_STICKY;
+        }
         Notification n = build(this);
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
