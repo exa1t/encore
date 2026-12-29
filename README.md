@@ -32,7 +32,8 @@ sign in inside the app.
 
 Encore is licensed under the GPL-3.0, like ytm-rs (see [LICENSE](LICENSE)). It isn't
 affiliated with or endorsed by YouTube or Google, or by the ytm-rs project. Bugs in the
-Android port go to this fork's issues, not to ytm-rs.
+Android port go to [this fork's issues](../../issues) (or **Settings › About › Report a bug** in the
+app), not to ytm-rs.
 
 The original ytm-rs README follows.
 

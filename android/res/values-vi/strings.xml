@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback">Phát nhạc</string>
+    <string name="like">Thích</string>
+    <string name="unlike">Bỏ thích</string>
+    <string name="repeat">Lặp lại</string>
+    <string name="shuffle">Trộn bài</string>
+    <string name="previous">Bài trước</string>
+    <string name="next">Bài tiếp theo</string>
+    <string name="play">Phát</string>
+    <string name="pause">Tạm dừng</string>
+</resources>

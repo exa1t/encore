@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The media controls and the notification category, in the phone's language. -->
+    <string name="playback">Playback</string>
+    <string name="like">Like</string>
+    <string name="unlike">Unlike</string>
+    <string name="repeat">Repeat</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+</resources>

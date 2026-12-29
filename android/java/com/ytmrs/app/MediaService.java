@@ -74,7 +74,7 @@ public class MediaService extends Service {
         if (session != null) return;
         app = context.getApplicationContext();
         NotificationManager nm = app.getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel ch = new NotificationChannel(CHANNEL, app.getString(R.string.playback), NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
 
@@ -222,9 +222,9 @@ public class MediaService extends Service {
         PlaybackState.Builder b = new PlaybackState.Builder()
                 .setActions(actions)
                 .setState(ps, position < 0 ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : position, state == 2 ? 1f : 0f, positionAt);
-        if (liked >= 0) b.addCustomAction("like", liked == 1 ? "Unlike" : "Like", likeIcon());
-        b.addCustomAction("repeat", "Repeat", repeatIcon());
-        b.addCustomAction("shuffle", "Shuffle", shuffleIcon());
+        if (liked >= 0) b.addCustomAction("like", app.getString(liked == 1 ? R.string.unlike : R.string.like), likeIcon());
+        b.addCustomAction("repeat", app.getString(R.string.repeat), repeatIcon());
+        b.addCustomAction("shuffle", app.getString(R.string.shuffle), shuffleIcon());
         session.setPlaybackState(b.build());
     }
 
@@ -296,7 +296,7 @@ public class MediaService extends Service {
         boolean playing = state == 2;
         Notification.Builder b = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(title.isEmpty() ? "ytm-rs" : title)
+                .setContentTitle(title.isEmpty() ? "Encore" : title)
                 .setContentText(artist)
                 .setLargeIcon(cover)
                 .setOngoing(playing)
@@ -304,10 +304,10 @@ public class MediaService extends Service {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(session.getController().getSessionActivity())
                 .setDeleteIntent(action(c, STOP))
-                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous, "Previous", action(c, PREVIOUS)).build())
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous, c.getString(R.string.previous), action(c, PREVIOUS)).build())
                 .addAction(new Notification.Action.Builder(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
-                        playing ? "Pause" : "Play", action(c, TOGGLE)).build())
-                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, "Next", action(c, NEXT)).build())
+                        c.getString(playing ? R.string.pause : R.string.play), action(c, TOGGLE)).build())
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, c.getString(R.string.next), action(c, NEXT)).build())
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         return b.build();
     }

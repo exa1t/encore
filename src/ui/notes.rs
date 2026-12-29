@@ -23,8 +23,13 @@ pub fn parse(md: &str) -> Vec<Block> {
         }
         para.clear();
     };
+    // Whether the line before was part of a bullet: a blank one ends it.
+    let mut in_bullet = false;
     for line in md.lines() {
         let t = line.trim();
+        // A quote's text, without its mark.
+        let t = t.strip_prefix('>').map_or(t, str::trim_start);
+        let after_bullet = std::mem::take(&mut in_bullet);
         if t.is_empty() {
             flush(&mut para, &mut out);
         } else if t.starts_with('#') {
@@ -33,8 +38,10 @@ pub fn parse(md: &str) -> Vec<Block> {
         } else if let Some(b) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
             flush(&mut para, &mut out);
             out.push(Block::Bullet(b.trim().to_owned()));
-        } else if let (true, Some(Block::Bullet(b))) = (para.is_empty(), out.last_mut()) {
+            in_bullet = true;
+        } else if let (true, Some(Block::Bullet(b))) = (after_bullet, out.last_mut()) {
             // A wrapped bullet continues on the next line.
+            in_bullet = true;
             b.push(' ');
             b.push_str(t);
         } else {
@@ -449,6 +456,16 @@ mod tests {
             vec![sp("Join ", false, None), sp("https://discord.gg/abc", false, Some("https://discord.gg/abc")), sp(". Or ", false, None), sp("http://x.io", false, Some("http://x.io"))]
         );
         assert_eq!(spans("happy hours"), vec![sp("happy hours", false, None)]);
+    }
+
+    #[test]
+    fn a_quote_loses_its_mark_and_a_paragraph_after_a_bullet_is_its_own() {
+        let b = parse("> **Download only** this\n> file.\n\n- One\n  more\n\nAfter it.\n\n**Update:** open it.\n");
+        assert_eq!(b.len(), 4);
+        assert!(matches!(&b[0], Block::Para(t) if t == "**Download only** this file."));
+        assert!(matches!(&b[1], Block::Bullet(t) if t == "One more"));
+        assert!(matches!(&b[2], Block::Para(t) if t == "After it."));
+        assert!(matches!(&b[3], Block::Para(t) if t == "**Update:** open it."));
     }
 
     /// A click on a link in the notes, a written one or a bare address, opens it;

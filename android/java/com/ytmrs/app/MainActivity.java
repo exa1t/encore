@@ -228,6 +228,17 @@ public class MainActivity extends NativeActivity {
         runOnUiThread(() -> moveTaskToBack(true));
     }
 
+    /** A web link, in the browser or the app that takes it. */
+    public void openLink(String url) {
+        runOnUiThread(() -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (android.content.ActivityNotFoundException e) {
+                android.util.Log.w("ytm-rs", "nothing on the phone opens links", e);
+            }
+        });
+    }
+
     /** A message over whatever app is in front, for a press on the media controls. */
     public void systemToast(String text) {
         runOnUiThread(() -> android.widget.Toast.makeText(getApplicationContext(), text, android.widget.Toast.LENGTH_SHORT).show());

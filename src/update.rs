@@ -78,6 +78,15 @@ pub const RELEASES: &str = "https://github.com/exa1t/encore/releases";
 /// The app's name with a version, in the update dialog.
 pub const APP_NAME: &str = if cfg!(target_os = "android") { "Encore" } else { "ytm-rs" };
 
+/// Encore's bug report form, with the version and the phone filled in (each named after
+/// its field's id in .github/ISSUE_TEMPLATE/bug_report.yml). Nothing is sent until the
+/// person posts it.
+#[cfg(any(target_os = "android", test))]
+pub fn bug_report_url(version: &str, phone: &str) -> String {
+    let fields = [("template", "bug_report.yml"), ("version", version), ("phone", phone)];
+    url::Url::parse_with_params("https://github.com/exa1t/encore/issues/new", fields).map(String::from).unwrap_or_default()
+}
+
 /// The first argument of the staged helper (see [`apply_main`]).
 const APPLY_FLAG: &str = "--apply-update";
 /// `--after=<pid>`: wait for that process to exit first (see [`wait_for_predecessor`]).
@@ -1105,6 +1114,17 @@ mod tests {
     use reqwest::{StatusCode, header::HeaderMap};
     use serde_json::json;
     use std::time::{Duration, UNIX_EPOCH};
+
+    /// The form's fields are filled by their ids: a renamed one would come up empty.
+    #[test]
+    fn a_bug_report_opens_with_the_version_and_phone_filled_in() {
+        let url = super::bug_report_url("1.2.5", "Xiaomi M&M, Android 15");
+        assert_eq!(url, "https://github.com/exa1t/encore/issues/new?template=bug_report.yml&version=1.2.5&phone=Xiaomi+M%26M%2C+Android+15");
+        let form = include_str!("../.github/ISSUE_TEMPLATE/bug_report.yml");
+        for id in ["version", "phone"] {
+            assert!(form.contains(&format!("id: {id}")), "no {id} field");
+        }
+    }
 
     #[test]
     fn a_rate_limit_ends_when_github_says() {

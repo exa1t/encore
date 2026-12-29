@@ -613,6 +613,10 @@ settings-copy-version-tip = Double-click to copy the version
 settings-version-copied = Version copied
 settings-log-files = Log files
 settings-log-files-desc = This run's ytm-rs.log and the last run's ytm-rs.prev.log, to attach to a bug report.
+# The Android app (Encore), in place of the log files.
+settings-report-bug = Report a bug
+settings-report-bug-desc = Opens a form on GitHub with your app version and phone model filled in.
+settings-report = Report
 settings-about-lyrics-sources = Better Lyrics API: LRCLIB, QQ, KuGou and Better Lyrics TTML
 settings-about-themes-credit = Adapted from the Better Lyrics theme store; each card credits its creators
 settings-background = Background

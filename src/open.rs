@@ -4,7 +4,7 @@
 //! started that way finds no display and can't start. The children get the environment
 //! the app itself was started with.
 // The spawn is Linux's (and the BSDs'); the rest is plain and tested everywhere.
-#![cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+#![cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "android"))), allow(dead_code))]
 
 use std::ffi::{OsStr, OsString};
 use std::process::Command;
@@ -59,8 +59,15 @@ fn command(target: &OsStr, original: Option<&Original>) -> Command {
     cmd
 }
 
+/// Open a link in the browser, or the app that takes it. (There's no xdg-open on Android,
+/// and no folder to show: only web links open.)
+#[cfg(target_os = "android")]
+pub fn url(target: impl AsRef<OsStr>) -> std::io::Result<()> {
+    crate::platform::open_link(&target.as_ref().to_string_lossy()).map_err(std::io::Error::other)
+}
+
 /// Open a link or a path with the desktop's opener.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
 pub fn url(target: impl AsRef<OsStr>) -> std::io::Result<()> {
     use std::process::Stdio;
     let original = Original::from_env(|k| std::env::var_os(k));

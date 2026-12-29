@@ -318,6 +318,31 @@ pub fn system_toast(text: &str) {
     }
 }
 
+/// Opens a web link in the browser, or the app that takes it.
+pub fn open_link(url: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(url.starts_with("https://") || url.starts_with("http://"), "not a web link");
+    with_activity(|env, activity| {
+        let url = env.new_string(url)?;
+        env.call_method(activity, "openLink", "(Ljava/lang/String;)V", &[(&url).into()]).map(drop)
+    })
+}
+
+/// The phone and its Android version, for a bug report: "Xiaomi 2201117TG, Android 13".
+pub fn device() -> String {
+    let read = with_activity(|env, _| {
+        let mut field = |class: &str, name: &str| -> jni::errors::Result<String> {
+            let value = env.get_static_field(class, name, "Ljava/lang/String;")?.l()?;
+            Ok(env.get_string(&value.into())?.into())
+        };
+        let (maker, model) = (field("android/os/Build", "MANUFACTURER")?, field("android/os/Build", "MODEL")?);
+        Ok(format!("{maker} {model}, Android {}", field("android/os/Build$VERSION", "RELEASE")?))
+    });
+    read.unwrap_or_else(|e| {
+        log::warn!("couldn't read the phone's model: {e:#}");
+        String::new()
+    })
+}
+
 /// Back with nowhere left to go back to: to the home screen, the music playing on.
 pub fn move_to_back() {
     if let Err(e) = with_activity(|env, activity| env.call_method(activity, "moveToBack", "()V", &[]).map(drop)) {
