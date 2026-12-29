@@ -36,8 +36,17 @@ final class KeyboardView extends View {
     KeyboardView(Context context) {
         super(context);
         imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
-        setFocusable(true);
-        setFocusableInTouchMode(true);
+        takesFocus(false);
+    }
+
+    /**
+     * It can only have the window's focus while a text field wants the keyboard. As the
+     * window's one view that takes focus, Android gave it back whenever the app came to the
+     * front, and the keyboard opened over whatever page was up.
+     */
+    private void takesFocus(boolean on) {
+        setFocusable(on);
+        setFocusableInTouchMode(on);
     }
 
     @Override
@@ -77,6 +86,7 @@ final class KeyboardView extends View {
      */
     void show() {
         wanted = true;
+        takesFocus(true);
         if (!hasFocus()) {
             requestFocus();
             imm.restartInput(this);
@@ -93,6 +103,7 @@ final class KeyboardView extends View {
         wanted = false;
         imm.hideSoftInputFromWindow(getWindowToken(), 0);
         clearFocus();
+        takesFocus(false);
     }
 
     private static final class Connection extends BaseInputConnection {

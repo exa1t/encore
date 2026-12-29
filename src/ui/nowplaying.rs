@@ -1211,6 +1211,25 @@ fn cover_glyph(ui: &Ui, c: egui::Pos2, glyph: char, px: f32, key: &str, name: &s
     resp
 }
 
+/// How wide the phone's like button beside the title is to a finger.
+const PHONE_LIKE: f32 = 48.0;
+
+/// The size at which a title `natural` wide at `size` fits in `room`, down to 0.7 of it (past
+/// that it's cut short). In half points, so only a few sizes of the font are ever made.
+fn fitted(size: f32, natural: f32, room: f32) -> f32 {
+    if natural <= room {
+        return size;
+    }
+    ((size * room / natural).max(size * 0.7) * 2.0).floor() / 2.0
+}
+
+/// How far text centered between `left` and `right` moves over (to the left: negative) to
+/// stay clear of the like button at the right end.
+fn beside_like(text_w: f32, left: f32, right: f32) -> f32 {
+    let text_right = (left + right) / 2.0 + text_w / 2.0;
+    (right - PHONE_LIKE - 8.0 - text_right).min(0.0)
+}
+
 /// Artwork with the title and artists under it, laid out in `col`. `px`: the size to
 /// fetch the image at (fixed while the column animates). `stacked`: `(side, glide)` for
 /// the stacked portrait layout.
@@ -1413,14 +1432,14 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     let title_card = np.fullscreen_title_card.filter(|_| app.fullscreen).or(np.title_card);
     let pad = title_card.map_or(0.0, |c| c.pad);
     // On a phone the cover is small: the title may run the column's width, not just the cover's.
-    let side = if super::phone(ui.ctx()) && title_card.is_none() { col.width() - 32.0 } else { side };
-    let w = side.min(col.width()).min(np.title_max_px.unwrap_or(f32::INFINITY)) - pad * 2.0;
+    let phone = super::phone(ui.ctx()) && title_card.is_none();
+    let w = if phone { col.width() } else { side.min(col.width()).min(np.title_max_px.unwrap_or(f32::INFINITY)) - pad * 2.0 };
     let joined = title_card.is_some_and(|c| c.attached);
     let title_y = art.bottom().min(col.bottom() - title_px - artist_px - 24.0) + if joined { pad.max(12.0) } else { 22.0 };
     let line = track.artist_line();
     // With the theme's card (`np_content` puts it in the corner), no title here.
     if !np.shows_info_card(app.fullscreen) && np.shows_title(app.fullscreen) {
-        let (title_font, artist_font) = if np.title_lyric_font {
+        let (mut title_font, artist_font) = if np.title_lyric_font {
             (theme::lyric_font(&look.lyrics.font, np.title_weight, title_px), theme::lyric_font(&look.lyrics.font, np.artist_weight, artist_px))
         } else {
             (theme::weighted(np.fullscreen_title_weight.filter(|_| app.fullscreen).unwrap_or(np.title_weight), title_px), theme::weighted(np.artist_weight, artist_px))
@@ -1448,26 +1467,49 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
                 }
             }
         }
+        // Upright on a phone, the like button sits at the end of the title's line, as in other
+        // music apps: the small bar under it has no room for one.
+        let (left, right) = (col.center().x - w / 2.0, col.center().x + w / 2.0);
+        let w = if phone { w - PHONE_LIKE - 8.0 } else { w };
+        // The title and artists stay centered while there's room, and make way together. A title
+        // too long even so is set smaller before it's cut short.
+        let shift = if phone {
+            // The mark of an explicit song, after its title (`title_at`).
+            let badge = |size: f32| if track.explicit { size * 1.15 } else { 0.0 };
+            let natural = widgets::galley(ui, &track.title, title_font.clone(), Color32::WHITE, f32::INFINITY).size().x + badge(title_font.size);
+            title_font.size = fitted(title_font.size, natural, w);
+            let title_w = (widgets::galley(ui, &track.title, title_font.clone(), Color32::WHITE, w).size().x + badge(title_font.size)).min(w);
+            let artist_w = widgets::galley(ui, &line, artist_font.clone(), Color32::WHITE, w).size().x;
+            beside_like(title_w.max(artist_w), left, right)
+        } else {
+            0.0
+        };
+        if phone {
+            let block = title_px * 1.4 + artist_px * 1.4;
+            super::shell::phone_like(app, ui, pos2(right - PHONE_LIKE / 2.0 + 8.0, title_y + block / 2.0), PHONE_LIKE, track);
+        }
+        // A smaller title stays in the middle of its line.
+        let title_top = title_y + (title_px - title_font.size) * 0.7;
         // Laid out in the block's alignment.
         let at = |text: &str, font: egui::FontId, ui: &Ui| {
             let g = widgets::galley(ui, text, font, Color32::WHITE, w);
             // On a phone, under the small cover: centred, as it's as wide as the screen.
-            let align = if super::phone(ui.ctx()) && title_card.is_none() { crate::preset::Align::Center } else { np.title_align };
+            let align = if phone { crate::preset::Align::Center } else { np.title_align };
             match align {
                 crate::preset::Align::Left => art.left() + pad,
-                crate::preset::Align::Center => col.center().x - g.size().x / 2.0,
+                crate::preset::Align::Center => col.center().x - g.size().x / 2.0 + shift,
                 crate::preset::Align::Right => art.right() - pad - g.size().x,
             }
         };
         let title_x = at(&track.title, title_font.clone(), ui);
         let artist_x = at(&line, artist_font.clone(), ui);
         if let Some([down, a]) = np.title_shadow {
-            text_at(ui, pos2(title_x, title_y + down), &track.title, title_font.clone(), theme::shade(a), w);
+            text_at(ui, pos2(title_x, title_top + down), &track.title, title_font.clone(), theme::shade(a), w);
         }
         if np.title_edge_fade > 0.0 {
-            widgets::faded_text_at(ui, pos2(title_x, title_y), &track.title, title_font, theme::with_alpha(Color32::WHITE, np.title_alpha), w, np.title_edge_fade);
+            widgets::faded_text_at(ui, pos2(title_x, title_top), &track.title, title_font, theme::with_alpha(Color32::WHITE, np.title_alpha), w, np.title_edge_fade);
         } else {
-            widgets::title_at(ui, pos2(title_x, title_y), &track.title, track.explicit, title_font, theme::with_alpha(Color32::WHITE, np.title_alpha), w);
+            widgets::title_at(ui, pos2(title_x, title_top), &track.title, track.explicit, title_font, theme::with_alpha(Color32::WHITE, np.title_alpha), w);
         }
         // Each artist opens their own page (features included).
         widgets::linked_text(ui, pos2(artist_x, title_y + title_px * 1.4), &line, &track.artists, artist_font, theme::with_alpha(theme::text_dim(), np.artist_alpha), w, &mut app.actions);
@@ -2658,13 +2700,38 @@ fn mini_text(ui: &mut Ui, text: &str, on: bool, tip: &str) -> egui::Response {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_portrait, lyrics_panel_wanted, overwrite};
+    use super::{PHONE_LIKE, beside_like, fitted, is_portrait, lyrics_panel_wanted, overwrite};
     use egui::{Vec2, vec2};
 
     /// Now playing's content in a window of `w`×`h` points: its padding, header and the
     /// player bar taken off. Snapped sizes leave out a 48-point taskbar.
     fn content(w: f32, h: f32) -> Vec2 {
         vec2(w - 64.0, h - 154.0)
+    }
+
+    /// Upright on a phone, the title is centered until it would reach the like button, and a
+    /// title as wide as it may be starts at the left edge.
+    #[test]
+    fn a_long_title_makes_way_for_the_like_button() {
+        let (left, right) = (16.0, 366.0);
+        assert_eq!(beside_like(100.0, left, right), 0.0);
+        for w in [250.0, 280.0, right - left - PHONE_LIKE - 8.0] {
+            let shift = beside_like(w, left, right);
+            let start = (left + right) / 2.0 - w / 2.0 + shift;
+            assert!(shift < 0.0 && start >= left - 0.01, "{w}: starts at {start}");
+            assert!(start + w <= right - PHONE_LIKE, "{w}: ends at {}", start + w);
+        }
+    }
+
+    /// A long title is set smaller to fit, but never too small to read.
+    #[test]
+    fn a_long_title_is_set_smaller_before_its_cut() {
+        assert_eq!(fitted(28.0, 200.0, 280.0), 28.0);
+        for natural in [290.0, 330.0, 390.0] {
+            let size = fitted(28.0, natural, 280.0);
+            assert!(size < 28.0 && natural * size / 28.0 <= 280.0, "{natural}: {size}");
+        }
+        assert_eq!(fitted(28.0, 2000.0, 280.0), 19.5);
     }
 
     #[test]

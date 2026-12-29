@@ -2724,6 +2724,28 @@ fn phone_button(ui: &Ui, c: Pos2, side: f32, glyph: char, px: f32, color: Color3
     resp.clicked()
 }
 
+/// Now playing's like button on a phone, `side` wide around `c`: the bar's own, for the song
+/// that's heard. (Removing a like asks for a hold where Settings says so, as it does there.)
+pub(super) fn phone_like(app: &mut App, ui: &Ui, c: Pos2, side: f32, t: &crate::model::Track) {
+    let liked = app.heard_liked();
+    let name = if liked { crate::tr!("ui-unlike") } else { crate::tr!("ui-like") };
+    let resp = ui.interact(Rect::from_center_size(c, Vec2::splat(side)), ui.scope_id().with(("np-like", &t.id, app.generation)), Sense::click());
+    let resp = named(resp, name);
+    let gesture = super::ratings::like_gesture(ui, &resp, (), liked, None);
+    if resp.is_pointer_button_down_on() {
+        ui.painter().circle_filled(c, side / 2.0, theme::glass(0.12));
+    }
+    let pop = theme::anim_bool(ui.ctx(), ("np-liked", &t.id), liked, 0.3);
+    let size = 26.0 * (1.0 + 0.25 * (pop * std::f32::consts::PI).sin());
+    super::ratings::unlike_heart(ui, c, size, pop, theme::lerp_color(theme::text(), theme::RED, pop), theme::RED, gesture.progress);
+    if gesture.hint {
+        super::ratings::unlike_hint(ui, &resp);
+    }
+    if gesture.activate && let Some(action) = app.heard_like_action(!liked) {
+        app.actions.push(action);
+    }
+}
+
 /// How tall the phone's controls under Now playing are, at least.
 pub const PHONE_CONTROLS_H: f32 = 130.0;
 

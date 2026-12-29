@@ -1745,11 +1745,19 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     // `pinned`: on Library › Playlists, where playlists are pinned.
     let grid = |ui: &mut Ui, cards: &[Card], order: &[usize], pinned: Option<&[String]>, acts: &mut Vec<Action>| {
         let g = arrive::group(ui, "library-grid");
+        let pin_of = |i: usize| pinned.map(|p| matches!(&cards[i].target, Target::Playlist(id) if p.contains(id)));
+        // Upright on a phone, a list: covers this wide would fit one or two to a line.
+        if super::phone(ui.ctx()) {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (k, &i) in order.iter().enumerate() {
+                arrive::item(ui, g, k, 16.0, |ui| widgets::card_line(ui, &cards[i], pin_of(i), acts));
+            }
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(20.0, 22.0);
             for (k, &i) in order.iter().enumerate() {
-                let pin = pinned.map(|p| matches!(&cards[i].target, Target::Playlist(id) if p.contains(id)));
-                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], CARD, false, pin, acts));
+                arrive::item(ui, g, k, 16.0, |ui| card(ui, &cards[i], CARD, false, pin_of(i), acts));
             }
         });
     };
@@ -1897,7 +1905,8 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
         }
         _ => {
             if app.library.is_none() {
-                placeholder(app, ui, now, 2, CARD);
+                let (rows, card) = if super::phone(ui.ctx()) { (1, 48.0) } else { (2, CARD) };
+                placeholder(app, ui, now, rows, card);
                 return;
             }
             let Some(lib) = &app.library else { return };

@@ -964,6 +964,56 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, pin: Option<bool>, a
     }
 }
 
+/// How tall a [`card_line`] is.
+pub const CARD_LINE_H: f32 = 64.0;
+
+/// A [`card`] as a line of a list, for a phone's narrow page: the cover, the title over the
+/// subtitle, and ⋮. A tap anywhere else on it opens it (the subtitle's names aren't links
+/// here: they'd be hit by mistake), and holding it opens its menu.
+pub fn card_line(ui: &mut Ui, c: &Card, pin: Option<bool>, acts: &mut Vec<Action>) {
+    const COVER: f32 = 52.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), CARD_LINE_H), Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let resp = named(resp, &c.title).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, theme::corner(8.0), theme::glass(0.07));
+    }
+    let y = rect.center().y;
+    let img = Rect::from_center_size(pos2(rect.left() + COVER / 2.0, y), Vec2::splat(COVER));
+    let radius = if c.round { COVER / 2.0 } else { theme::card_radius().min(8.0) };
+    paint_cover(ui, img, &c.thumbs, radius, 1.0);
+    if let Target::Album(id) | Target::Playlist(id) = &c.target {
+        download_veil(ui, img, radius, id);
+    }
+    let more_rect = Rect::from_center_size(pos2(rect.right() - 18.0, y), Vec2::splat(36.0));
+    let left = img.right() + 14.0;
+    let width = more_rect.left() - 8.0 - left;
+    // What's playing now, in the accent.
+    let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
+    let color = if active_state(ui, &c.target).is_some() { accent } else { theme::text() };
+    let title = galley(ui, &c.title, theme::semibold(15.0), color, width);
+    let mark_w = if kept_downloaded(ui, &c.target) { DOWNLOAD_MARK_W } else { 0.0 };
+    let sub = galley(ui, &c.subtitle, theme::regular(13.0), theme::text_dim(), width - mark_w);
+    // Without a subtitle, the title alone in the middle.
+    let sub_h = if c.subtitle.is_empty() && mark_w == 0.0 { 0.0 } else { sub.size().y + 3.0 };
+    let top = y - (title.size().y + sub_h) / 2.0;
+    let sub_y = top + title.size().y + 3.0;
+    ui.painter().galley(pos2(left, top), title, color);
+    if mark_w > 0.0 {
+        download_mark(ui, left, sub_y + sub.size().y / 2.0, 1.0);
+    }
+    ui.painter().galley(pos2(left + mark_w, sub_y), sub, theme::text_dim());
+    let more = more_button(ui, more_rect, resp.id.with("more"), crate::tr!("ui-options"));
+    let behavior = egui::PopupCloseBehavior::CloseOnClick;
+    menu_popup(&more).close_behavior(behavior).show(|ui| card_menu_contents(ui, c, false, pin, acts));
+    right_click_menu(&resp).close_behavior(behavior).show(|ui| card_menu_contents(ui, c, false, pin, acts));
+    if resp.clicked() && !more.clicked() {
+        acts.push(Action::Open(c.target.clone()));
+    }
+}
+
 /// Whether the playlist `target` is kept downloaded (its menu's Keep downloaded).
 pub fn kept_downloaded(ui: &Ui, target: &Target) -> bool {
     let Target::Playlist(id) = target else { return false };
@@ -3021,6 +3071,42 @@ mod go_to_album_tests {
             assert!(!held_at(x, y, 1.2, 30.0).0, "scrolled at {x}, {y}");
         }
         assert_eq!(held_at(90.0, 38.0, 0.05, 0.0), (false, 1), "a tap on the artist opens them");
+    }
+
+    /// In a phone's Library list, a tap opens the playlist, wherever on its line; held, or on
+    /// ⋮, it's the menu, and the playlist stays shut. Every line keeps to the page.
+    #[test]
+    fn a_library_line_opens_on_a_tap_and_its_menu_when_held() {
+        use super::*;
+        let touched_at = |x: f32, secs: f64| {
+            let ctx = egui::Context::default();
+            let c = Card { title: "A playlist with quite a long name that has to be cut short".into(), subtitle: "Somebody • 120 songs".into(), thumbs: vec![], target: Target::Playlist("PL1".into()), round: false, links: vec![], album: None };
+            let (mut time, mut acts) = (0.0, Vec::new());
+            let mut frame = |dt: f64, events: Vec<egui::Event>| {
+                time += dt;
+                let raw = egui::RawInput { time: Some(time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(350.0, 700.0))), events, ..Default::default() };
+                let mut size = Vec2::ZERO;
+                ctx.run_ui(raw, |ui| size = ui.scope(|ui| card_line(ui, &c, Some(false), &mut acts)).response.rect.size()).textures_delta.clear();
+                assert!(size.x <= 350.0 && size.y == CARD_LINE_H, "{size:?}");
+            };
+            let at = pos2(x, CARD_LINE_H / 2.0);
+            let touch = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: at, force: None };
+            let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(0.1, vec![]);
+            frame(0.1, vec![touch(egui::TouchPhase::Start), egui::Event::PointerMoved(at), button(true)]);
+            for _ in 0..(secs / 0.05) as usize {
+                frame(0.05, vec![]);
+            }
+            frame(0.05, vec![touch(egui::TouchPhase::End), button(false), egui::Event::PointerGone]);
+            frame(0.05, vec![]);
+            (egui::Popup::is_any_open(&ctx), acts.len())
+        };
+        // The cover, the title and past its end.
+        for x in [20.0, 120.0, 290.0] {
+            assert_eq!(touched_at(x, 0.05), (false, 1), "tapped at {x}");
+            assert_eq!(touched_at(x, 1.2), (true, 0), "held at {x}");
+        }
+        assert_eq!(touched_at(332.0, 0.05), (true, 0), "tapped on ⋮");
     }
 
     /// With a menu open, a tap beside it closes it and doesn't reach the song under it.
