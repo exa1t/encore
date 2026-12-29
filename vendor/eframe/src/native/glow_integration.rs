@@ -596,7 +596,16 @@ impl WinitApp for GlowWinitApp<'_> {
         event: winit::event::WindowEvent,
     ) -> Result<EventResult> {
         if let Some(running) = &mut self.running {
-            Ok(running.on_window_event(window_id, &event))
+            let result = running.on_window_event(window_id, &event);
+            // ytm-rs: leaving the app on Android (home, recent apps, another app over it), what
+            // changed is saved at once. An idle app draws no frames, so the save every 30
+            // seconds may not have come, and closed from the recent apps it isn't suspended first.
+            if cfg!(target_os = "android")
+                && matches!(event, winit::event::WindowEvent::Focused(false))
+            {
+                self.save();
+            }
+            Ok(result)
         } else {
             Ok(EventResult::Exit)
         }

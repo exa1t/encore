@@ -2927,6 +2927,13 @@ fn count_and_rest(s: &str) -> Option<(u64, &str)> {
             "mil" if words.next() == Some("M") => 1e9,
             // Indonesian billions: "1,2 M pemutaran" / "1,2 M x ditonton" (M = miliar).
             "M" if matches!(words.next(), Some("pemutaran" | "ditonton" | "kali" | "x" | "pendengar" | "subscriber")) => 1e9,
+            // Vietnamese: "128 N lượt phát" (nghìn), "24 Tr" (triệu), "1,2 T" (tỷ). The single
+            // letters only where nothing else follows, or the word for plays or people.
+            "N" if matches!(words.next(), None | Some("lượt" | "người")) => 1e3,
+            "T" if matches!(words.next(), None | Some("lượt" | "người")) => 1e9,
+            "nghìn" | "ngàn" => 1e3,
+            "Tr" | "tr" | "triệu" => 1e6,
+            "Tỷ" | "tỷ" | "Tỉ" | "tỉ" => 1e9,
             "K" | "k" | "Tsd" | "mil" | "mila" | "tys" | "тыс" | "rb" | "Rb" => 1e3,
             "M" | "Mio" | "mi" | "Mln" | "mln" | "млн" | "jt" | "Jt" => 1e6,
             "B" | "Mrd" | "Md" | "bi" | "Mld" | "mld" | "млрд" | "mlr" | "Mlr" => 1e9,
@@ -4200,6 +4207,13 @@ mod tests {
         assert_eq!(count("1,2\u{a0}M pemutaran"), Some(1_200_000_000));
         assert_eq!(count("1,8\u{a0}M x ditonton"), Some(1_800_000_000));
         assert_eq!(count("2,5 mlr kali ditonton"), Some(2_500_000_000));
+        assert_eq!(count("128\u{a0}N lượt phát"), Some(128_000));
+        assert_eq!(count("3,8 N lượt phát"), Some(3_800));
+        assert_eq!(count("24 Tr lượt xem"), Some(24_000_000));
+        assert_eq!(count("1,2 T lượt phát"), Some(1_200_000_000));
+        assert_eq!(count("2,5 Tr người đăng ký"), Some(2_500_000));
+        assert_eq!(count("278 lượt phát"), Some(278));
+        assert_eq!(count("40,1 Tr"), Some(40_100_000));
         // A fraction with no unit is no count.
         assert_eq!(count("1.5"), None);
     }
